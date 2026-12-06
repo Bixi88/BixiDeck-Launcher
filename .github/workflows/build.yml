@@ -58,17 +58,19 @@ jobs:
         run: |
           grep -nE "^e: |What went wrong|FAILED" -A3 build.log | head -60
 
+      - name: Rinomina APK
+        run: cp app/build/outputs/apk/release/*.apk BixiDeck.apk
+
       - uses: actions/upload-artifact@v4
         with:
-          name: deck-launcher-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: BixiDeck-apk
+          path: BixiDeck.apk
 
       - name: Pubblica release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/*.apk deck-launcher.apk
-          gh release create "build-${{ github.run_number }}" deck-launcher.apk \
+          gh release create "build-${{ github.run_number }}" BixiDeck.apk \
             --title "Build ${{ github.run_number }}" \
             --notes "APK generato automaticamente da GitHub Actions"
