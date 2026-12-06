@@ -368,7 +368,6 @@ internal fun StatusBar(u: Dp, clock24: Boolean, showPct: Boolean) {
         ) {
             Box(Modifier.size(u * 0.04f).alpha(if (bt) 1f else 0.25f)) { BluetoothGlyph() }
             Box(Modifier.size(u * 0.045f).alpha(if (wifi && !air) 1f else 0.25f)) { WifiGlyph() }
-            Box(Modifier.size(u * 0.04f).alpha(if (air) 0.25f else 1f)) { SignalGlyph() }
             if (showPct && level >= 0) Px("$level%", sp(u * 0.032f), Ice)
             Box(Modifier.size(u * 0.062f)) { BatteryGlyph(level) }
         }
