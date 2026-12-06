@@ -143,6 +143,27 @@ class AppRepository(private val context: Context) {
         prefs.edit().remove("title_$id").apply()
     }
 
+    /** Titolo originale della voce, senza l'eventuale titolo personalizzato. */
+    fun defaultLabel(e: AppEntry): String = try {
+        when (e.kind) {
+            EntryKind.APP -> {
+                val pm = context.packageManager
+                pm.getApplicationInfo(e.packageName, 0).loadLabel(pm).toString()
+            }
+            EntryKind.ROM -> loadRomsRaw().firstOrNull { it.id == e.id }?.label ?: e.label
+            EntryKind.SHORTCUT -> {
+                val la = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+                val q = LauncherApps.ShortcutQuery()
+                    .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+                    .setPackage(e.packageName)
+                    .setShortcutIds(listOf(e.extra))
+                la.getShortcuts(q, Process.myUserHandle())?.firstOrNull()?.shortLabel?.toString() ?: e.label
+            }
+        }
+    } catch (ex: Exception) {
+        e.label
+    }
+
     fun coverFile(id: String): File? =
         prefs.getString("cover_$id", null)?.let { File(it) }?.takeIf { it.exists() }
 
@@ -333,7 +354,9 @@ class AppRepository(private val context: Context) {
                 val list = la.getShortcuts(q, user) ?: continue
                 for (si in list) {
                     val id = "sc:$pkg/${si.id}"
-                    val label = si.shortLabel?.toString() ?: continue
+                    val original = si.shortLabel?.toString() ?: continue
+                    val custom = prefs.getString("title_$id", null)
+                    val label = if (!custom.isNullOrBlank()) custom else original
                     try {
                         val d = la.getShortcutIconDrawable(si, 0)
                         if (d != null) {

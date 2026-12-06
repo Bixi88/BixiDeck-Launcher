@@ -992,7 +992,10 @@ class LauncherState(
     private fun resetPresentation(e: AppEntry) {
         repo.clearTitle(e.id)
         repo.clearCover(e.id)
-        titleDraft = e.label
+        val original = repo.defaultLabel(e)
+        titleDraft = original
+        optionsTarget = e.copy(label = original)
+        if (e.kind == EntryKind.ROM) roms = repo.loadRoms()
         coverTick++
         requestRefresh()
         toast = "VALORI PREDEFINITI RIPRISTINATI"
