@@ -71,6 +71,8 @@ sealed class PRow {
     class Note(val text: String) : PRow() { override val focusable: Boolean get() = false }
     class Info(val label: String, val value: String) : PRow() { override val focusable: Boolean get() = false }
     class Cover(val entry: AppEntry) : PRow() { override val focusable: Boolean get() = false }
+    /** Mini anteprima della dimensione delle carte (0 piccole, 1 normali, 2 grandi). */
+    class CardPreview(val size: Int) : PRow() { override val focusable: Boolean get() = false }
     class Check(val label: String, val checked: Boolean, val onToggle: () -> Unit) : PRow()
     class Choice(val label: String, val selected: Boolean, val dot: androidx.compose.ui.graphics.Color? = null, val onPick: () -> Unit) : PRow()
     class Action(
@@ -688,12 +690,42 @@ class LauncherState(
         }
     }
 
-    /** Sinistra/destra: cambia la scelta del gruppo su cui è il fuoco. */
-    fun adjustPref(delta: Int) {
-        when (prefFocus) {
-            in 5..7 -> setStatusBar((statusBarMode + delta).coerceIn(0, 2))
-            in 8..9 -> applyNavButtons((navButtons + delta).coerceIn(0, 1))
+    /** Primo elemento della sezione successiva (dir > 0) o precedente (dir < 0). */
+    private fun jumpTarget(starts: List<Int>, cur: Int, dir: Int): Int {
+        if (starts.isEmpty()) return cur
+        return if (dir > 0) {
+            starts.firstOrNull { it > cur } ?: cur
+        } else {
+            val curStart = starts.lastOrNull { it <= cur } ?: starts.first()
+            val idx = starts.indexOf(curStart)
+            if (idx <= 0) curStart else starts[idx - 1]
         }
+    }
+
+    /** Sinistra/destra nelle Preferenze: salta alla prima voce della sezione precedente/successiva. */
+    fun jumpPref(dir: Int) {
+        val next = jumpTarget(PREF_SECTION_STARTS, prefFocus, dir)
+        if (next != prefFocus) { prefFocus = next; sfx(5); tick() }
+    }
+
+    /** Sinistra/destra nei pannelli a elenco: salta tra le sezioni (separate dalle intestazioni). */
+    fun jumpList(dir: Int) {
+        val starts = mutableListOf<Int>()
+        var fi = 0
+        var fresh = true
+        for (r in panelRows(panel)) {
+            if (r is PRow.Header) { fresh = true; continue }
+            if (!r.focusable) continue
+            if (fresh) { starts.add(fi); fresh = false }
+            fi++
+        }
+        val next = jumpTarget(starts, listFocus, dir)
+        if (next != listFocus) { listFocus = next; sfx(5); tick() }
+    }
+
+    fun jumpFolder(dir: Int) {
+        val next = jumpTarget(listOf(0, 1), folderFocus, dir)
+        if (next != folderFocus) { folderFocus = next; sfx(5); tick() }
     }
 
     fun tapPref(index: Int) {
@@ -1019,11 +1051,6 @@ class LauncherState(
         }
     }
 
-    fun adjustList(delta: Int) {
-        val r = focusables(panel).getOrNull(listFocus) ?: return
-        if (r is PRow.Slider) r.onChange((r.value + delta * 0.05f).coerceIn(0f, 1f))
-    }
-
     fun tapRow(focusIndex: Int) {
         listFocus = focusIndex
         activateList()
@@ -1034,6 +1061,7 @@ class LauncherState(
         add(PRow.Choice("PICCOLE", cardSize == 0) { setCardSize(0) })
         add(PRow.Choice("NORMALI", cardSize == 1) { setCardSize(1) })
         add(PRow.Choice("GRANDI", cardSize == 2) { setCardSize(2) })
+        add(PRow.CardPreview(cardSize))
         add(PRow.Header("ELEMENTI"))
         add(PRow.Check("RIFLESSI SOTTO LE CARTE", reflections) { setReflections(!reflections) })
         add(PRow.Check("MOSTRA IL TITOLO DEL GIOCO", showTitle) { setShowTitle(!showTitle) })
@@ -1059,7 +1087,7 @@ class LauncherState(
 
     private fun playPcRows(): List<PRow> = buildList {
         add(PRow.Header("GIOCA SU PC"))
-        add(PRow.Note("GAMEDECK AVVIA LE APP DI STREAMING INSTALLATE SUL TELEFONO. COLLEGA IL PC E GIOCA CON IL GAMEPAD."))
+        add(PRow.Note("BIXIDECK AVVIA LE APP DI STREAMING INSTALLATE SUL TELEFONO. COLLEGA IL PC E GIOCA CON IL GAMEPAD."))
         val installed = apps.map { it.packageName }.toSet()
         streamingApps.forEach { (name, pkg) ->
             if (pkg in installed) {
@@ -1153,6 +1181,24 @@ class LauncherState(
     // ---------------------------------------------------------------- input
 
     private var lastRepeat = 0L
+    private var lastFolderStep = 0L
+    private var ltDown = false
+    private var rtDown = false
+
+    /** L2/R2 in Raccolta: cartella precedente/successiva (anti-rimbalzo: alcuni controller mandano sia tasto che asse). */
+    fun folderStep(delta: Int) {
+        if (panel != DeckPanel.NONE || tab != 1 || !foldersEnabled) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFolderStep < 220) return
+        lastFolderStep = now
+        changeFolder(delta)
+    }
+
+    /** Grilletti analogici (controller che non inviano il tasto L2/R2): scatto al superamento della soglia. */
+    fun triggerAxes(lt: Float, rt: Float) {
+        if (lt > 0.7f) { if (!ltDown) { ltDown = true; folderStep(-1) } } else if (lt < 0.3f) ltDown = false
+        if (rt > 0.7f) { if (!rtDown) { rtDown = true; folderStep(1) } } else if (rt < 0.3f) rtDown = false
+    }
 
     private fun handleRepeat(keyCode: Int): Boolean {
         if (panel != DeckPanel.NONE) return true
@@ -1182,8 +1228,8 @@ class LauncherState(
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> movePref(-1)
                     KeyEvent.KEYCODE_DPAD_DOWN -> movePref(1)
-                    KeyEvent.KEYCODE_DPAD_LEFT -> adjustPref(-1)
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> adjustPref(1)
+                    KeyEvent.KEYCODE_DPAD_LEFT -> jumpPref(-1)
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> jumpPref(1)
                     KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> activatePref()
                     KeyEvent.KEYCODE_BUTTON_B -> closePanel()
                     else -> return false
@@ -1210,6 +1256,8 @@ class LauncherState(
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> moveFolder(-1)
                     KeyEvent.KEYCODE_DPAD_DOWN -> moveFolder(1)
+                    KeyEvent.KEYCODE_DPAD_LEFT -> jumpFolder(-1)
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> jumpFolder(1)
                     KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> activateFolder()
                     KeyEvent.KEYCODE_BUTTON_Y -> openPanel(DeckPanel.RETRO)
                     KeyEvent.KEYCODE_BUTTON_B -> closePanel()
@@ -1222,8 +1270,8 @@ class LauncherState(
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> moveList(-1)
                     KeyEvent.KEYCODE_DPAD_DOWN -> moveList(1)
-                    KeyEvent.KEYCODE_DPAD_LEFT -> adjustList(-1)
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> adjustList(1)
+                    KeyEvent.KEYCODE_DPAD_LEFT -> jumpList(-1)
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> jumpList(1)
                     KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> activateList()
                     KeyEvent.KEYCODE_BUTTON_B -> closePanel()
                     else -> return false
@@ -1264,8 +1312,8 @@ class LauncherState(
         when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> changeTab(-1)
             KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> changeTab(1)
-            KeyEvent.KEYCODE_BUTTON_L2 -> changeFolder(-1)
-            KeyEvent.KEYCODE_BUTTON_R2 -> changeFolder(1)
+            KeyEvent.KEYCODE_BUTTON_L2 -> folderStep(-1)
+            KeyEvent.KEYCODE_BUTTON_R2 -> folderStep(1)
             KeyEvent.KEYCODE_BUTTON_B -> if (tab == TAB_SETTINGS) goToTab(1)
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
                 if (tab == TAB_SETTINGS) openFocusedTile() else launchSelected()
@@ -1347,6 +1395,8 @@ class LauncherState(
     companion object {
         const val TAB_SETTINGS = 2
         const val PREF_ROWS = 11
+        /** Prima riga di ogni sezione delle Preferenze: aggiornamenti, generale, barra di stato, pulsanti, reimposta. */
+        val PREF_SECTION_STARTS = listOf(0, 1, 5, 8, 10)
         const val UPD_IDLE = 0
         const val UPD_CHECKING = 1
         const val UPD_AVAILABLE = 2

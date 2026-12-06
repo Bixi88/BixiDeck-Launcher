@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity(), DeckHost {
             val rm = getSystemService(RoleManager::class.java)
             if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
                 if (rm.isRoleHeld(RoleManager.ROLE_HOME)) {
-                    state.showToast("GAMEDECK È GIÀ IL LAUNCHER PREDEFINITO")
+                    state.showToast("BIXIDECK È GIÀ IL LAUNCHER PREDEFINITO")
                 } else {
                     try {
                         roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
@@ -350,6 +350,7 @@ class MainActivity : ComponentActivity(), DeckHost {
             val lt = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
             val rt = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
             state.updateSticks(lx, ly, rx, ry, lt, rt)
+            state.triggerAxes(lt, rt)
 
             val now = SystemClock.uptimeMillis()
             if ((kotlin.math.abs(lx) > 0.6f || kotlin.math.abs(ly) > 0.6f) && now - lastStickMove > 170) {

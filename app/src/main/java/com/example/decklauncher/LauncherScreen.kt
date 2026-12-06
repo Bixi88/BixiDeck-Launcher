@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,6 +101,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -774,6 +777,7 @@ internal fun FolderChips(state: LauncherState, u: Dp, modifier: Modifier = Modif
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 0.012f),
     ) {
+        ShoulderChip("L2", u)
         Px(if (start > 0) "‹" else " ", sp(u * 0.034f), TextDim)
         for (i in start until end) {
             val f = list[i]
@@ -789,6 +793,7 @@ internal fun FolderChips(state: LauncherState, u: Dp, modifier: Modifier = Modif
             }
         }
         Px(if (end < n) "›" else " ", sp(u * 0.034f), TextDim)
+        ShoulderChip("R2", u)
     }
 }
 
@@ -1059,7 +1064,7 @@ internal fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifi
 
 @Composable
 internal fun Signature(u: Dp) {
-    Px("GAMEDECK", sp(u * 0.036f), Color(0xFF7C8AE0), letterSpacing = 1.sp, bold = true)
+    Px("BIXIDECK", sp(u * 0.036f), Color(0xFF7C8AE0), letterSpacing = 1.sp, bold = true)
 }
 
 @Composable
@@ -1149,6 +1154,11 @@ internal fun DpadGlyph(size: Dp) {
 internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
     val rowStates = remember(state.sections) { state.sections.map { LazyListState() } }
 
+    // Le tile partono sempre dopo il foro della fotocamera (bordo sinistro in landscape)
+    val cutLeft = WindowInsets.displayCutout.asPaddingValues().calculateLeftPadding(LayoutDirection.Ltr)
+    val tileStart = maxOf(u * 0.08f, cutLeft + u * 0.03f)
+    val titleStart = maxOf(u * 0.056f, cutLeft + u * 0.01f)
+
     // Scorrimento verticale: la sezione col fuoco si ancora sotto la barra delle schede;
     // l'ultima riga si ferma sopra la barra in basso (niente spazio vuoto in fondo).
     val density = LocalDensity.current
@@ -1169,7 +1179,7 @@ internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
         }
         val tilePx = with(density) { (u * 0.252f).toPx() }
         val pitch = tilePx + with(density) { (u * 0.07f).toPx() }
-        val startPad = with(density) { (u * 0.08f).toPx() }
+        val startPad = with(density) { tileStart.toPx() }
         val margin = with(density) { (u * 0.04f).toPx() }
         val viewW = with(density) { screenW.toPx() }
         val scroll = rs.firstVisibleItemIndex * pitch + rs.firstVisibleItemScrollOffset
@@ -1208,7 +1218,7 @@ internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
             state.sections.forEachIndexed { row, section ->
                 Column(Modifier.fillMaxWidth().height(u * 0.532f)) {
                     Box(
-                        Modifier.height(u * 0.073f).padding(start = u * 0.056f),
+                        Modifier.height(u * 0.073f).padding(start = titleStart),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Px(section.title, sp(u * 0.05f), TextMain, bold = true, letterSpacing = 0.5.sp)
@@ -1218,7 +1228,7 @@ internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
                         flingBehavior = rememberSnapFlingBehavior(rowStates[row]),
                         modifier = Modifier.height(u * 0.431f),
                         contentPadding = PaddingValues(
-                            start = u * 0.08f,
+                            start = tileStart,
                             end = u * 0.08f,
                             top = u * 0.055f,
                             bottom = u * 0.041f,
@@ -1683,7 +1693,7 @@ internal fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
                 }
             }
             Note(
-                "*ANDROID RICHIEDE CHE GAMEDECK SIA CONFIGURATO COME LAUNCHER PRINCIPALE PER AVVIARE LE SCORCIATOIE DA ALTRE APP.",
+                "*ANDROID RICHIEDE CHE BIXIDECK SIA CONFIGURATO COME LAUNCHER PRINCIPALE PER AVVIARE LE SCORCIATOIE DA ALTRE APP.",
                 u,
                 pw * 0.82f,
             )
@@ -2138,7 +2148,7 @@ internal fun FoldersPanel(state: LauncherState, ru: Dp, pw: Dp, screenW: Dp) {
                 FolderRow(4, state.folderFocus, u, { state.tapFolder(4) }) { CheckRow(state.folderShortcuts, "SCORCIATOIE", u) }
                 Spacer(Modifier.height(u * 0.018f))
                 Px(
-                    "*ANDROID RICHIEDE CHE GAMEDECK SIA CONFIGURATO COME LAUNCHER PRINCIPALE PER AVVIARE LE SCORCIATOIE DA ALTRE APP.",
+                    "*ANDROID RICHIEDE CHE BIXIDECK SIA CONFIGURATO COME LAUNCHER PRINCIPALE PER AVVIARE LE SCORCIATOIE DA ALTRE APP.",
                     sp(u * 0.014f),
                     TextSoft,
                     maxLines = 4,
@@ -2249,7 +2259,7 @@ internal fun FoldersPreview(u: Dp, width: Dp) {
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Px("GAMEDECK", sp(u * 0.008f), TextDim)
+                Px("BIXIDECK", sp(u * 0.008f), TextDim)
                 Spacer(Modifier.weight(1f))
                 Px("NAVIGA   X OPZIONI   A GIOCA", sp(u * 0.008f), TextDim)
             }
@@ -2477,7 +2487,7 @@ internal fun InfoPanel(state: LauncherState, ru: Dp, pw: Dp) {
     val u = ru * 1.85f
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).padding(start = pw * 0.06f, top = u * 0.06f)) {
-            Px("GAMEDECK", sp(u * 0.04f), TextMain, bold = true)
+            Px("BIXIDECK", sp(u * 0.04f), TextMain, bold = true)
             Spacer(Modifier.height(u * 0.02f))
             val sc = LocalNavScheme.current
             InfoLine("VERSIONE", BuildConfig.VERSION_NAME, u)

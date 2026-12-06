@@ -39,7 +39,7 @@ object Updater {
     /** Scarica l'APK in cache (se già completo lo riusa). [onProgress] riceve 0..1 solo quando cambia la percentuale. */
     fun download(cacheDir: File, info: Info, onProgress: (Float) -> Unit): File {
         val dir = File(cacheDir, "updates").also { it.mkdirs() }
-        val target = File(dir, "deck-launcher-${info.build}.apk")
+        val target = File(dir, "BixiDeck-${info.build}.apk")
         dir.listFiles()?.forEach { if (it != target) it.delete() }
         if (target.exists() && info.size > 0 && target.length() == info.size) return target
 

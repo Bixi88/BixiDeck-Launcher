@@ -319,7 +319,7 @@ class AppRepository(private val context: Context) {
 
     // ---------------------------------------------------------------- scorciatoie
 
-    /** Funziona solo se GameDeck è il launcher predefinito (limite di Android). */
+    /** Funziona solo se BixiDeck è il launcher predefinito (limite di Android). */
     fun loadShortcuts(packages: List<String>): List<AppEntry> {
         return try {
             val la = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
