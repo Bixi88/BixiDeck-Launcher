@@ -538,6 +538,9 @@ class LauncherState(
         }
     }
 
+    /** Passo di riga dato dal trascinamento col dito (+1 = riga sotto, -1 = riga sopra). */
+    fun stepGridRow(dy: Int) = moveGrid(0, dy)
+
     fun openFocusedTile() {
         val tile = focusedTile ?: return
         sfx(6)

@@ -100,6 +100,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.unit.TextUnit
@@ -1121,6 +1124,7 @@ internal fun DpadGlyph(size: Dp) {
 
 // ---------------------------------------------------------------- griglia impostazioni
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
     val rowStates = remember(state.sections) { state.sections.map { LazyListState() } }
@@ -1135,20 +1139,46 @@ internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
     val maxScrollPx = (topPx + rowPx * state.sections.size + bottomPx - viewPx).coerceAtLeast(0f)
     val targetScroll = (rowPx * state.gridRow).coerceAtMost(maxScrollPx)
     val scrollPx by animateFloatAsState(targetScroll, tween(320, easing = FastOutSlowInEasing), label = "gridScroll")
-    // Scorrimento orizzontale: solo se il riquadro uscirebbe dallo schermo
+    // Scorrimento orizzontale: la tile col fuoco (ingrandita) deve vedersi sempre per intero
     LaunchedEffect(state.gridRow, state.gridCol) {
         val rs = rowStates.getOrNull(state.gridRow) ?: return@LaunchedEffect
-        val vis = rs.layoutInfo.visibleItemsInfo
-        if (vis.isEmpty()) return@LaunchedEffect
         val col = state.gridCol
-        if (col <= vis.first().index) {
-            rs.animateScrollToItem(col)
-        } else if (col >= vis.last().index) {
-            rs.animateScrollToItem((col - (vis.size - 2)).coerceAtLeast(0))
+        if (col == 0) {
+            rs.animateScrollToItem(0)
+            return@LaunchedEffect
+        }
+        val tilePx = with(density) { (u * 0.252f).toPx() }
+        val pitch = tilePx + with(density) { (u * 0.07f).toPx() }
+        val startPad = with(density) { (u * 0.08f).toPx() }
+        val margin = with(density) { (u * 0.04f).toPx() }
+        val viewW = with(density) { screenW.toPx() }
+        val scroll = rs.firstVisibleItemIndex * pitch + rs.firstVisibleItemScrollOffset
+        val left = startPad + col * pitch - scroll
+        val right = left + tilePx
+        when {
+            left < margin -> rs.animateScrollBy(left - margin)
+            right > viewW - margin -> rs.animateScrollBy(right - (viewW - margin))
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                var acc = 0f
+                val step = rowPx * 0.3f
+                detectVerticalDragGestures(
+                    onDragStart = { acc = 0f },
+                    onDragEnd = { acc = 0f },
+                    onDragCancel = { acc = 0f },
+                ) { _, dy ->
+                    acc += dy
+                    // più il gesto è lungo/veloce, più righe scorrono
+                    while (acc <= -step) { state.stepGridRow(1); acc += step }
+                    while (acc >= step) { state.stepGridRow(-1); acc -= step }
+                }
+            }
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1165,6 +1195,7 @@ internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
                     }
                     LazyRow(
                         state = rowStates[row],
+                        flingBehavior = rememberSnapFlingBehavior(rowStates[row]),
                         modifier = Modifier.height(u * 0.431f),
                         contentPadding = PaddingValues(
                             start = u * 0.08f,
