@@ -178,24 +178,34 @@ class LauncherState(
 
     var themeId by mutableIntStateOf(repo.getInt(KEY_THEME, 0))
         private set
+    @set:JvmName("assignCardSize")
     var cardSize by mutableIntStateOf(repo.getInt(KEY_CARD_SIZE, 1))
         private set
+    @set:JvmName("assignReflections")
     var reflections by mutableStateOf(repo.getBool(KEY_REFLECTIONS, true))
         private set
+    @set:JvmName("assignShowTitle")
     var showTitle by mutableStateOf(repo.getBool(KEY_SHOW_TITLE, true))
         private set
+    @set:JvmName("assignClock24")
     var clock24 by mutableStateOf(repo.getBool(KEY_CLOCK24, true))
         private set
+    @set:JvmName("assignBatteryPct")
     var batteryPct by mutableStateOf(repo.getBool(KEY_BATT_PCT, false))
         private set
+    @set:JvmName("assignLedOn")
     var ledOn by mutableStateOf(repo.getBool(KEY_LED_ON, false))
         private set
+    @set:JvmName("assignLedColor")
     var ledColor by mutableIntStateOf(repo.getInt(KEY_LED_COLOR, 0))
         private set
+    @set:JvmName("assignLedBright")
     var ledBright by mutableFloatStateOf(repo.getFloat(KEY_LED_BRIGHT, 0.8f))
         private set
+    @set:JvmName("assignLedThick")
     var ledThick by mutableFloatStateOf(repo.getFloat(KEY_LED_THICK, 0.4f))
         private set
+    @set:JvmName("assignLedPulse")
     var ledPulse by mutableStateOf(repo.getBool(KEY_LED_PULSE, false))
         private set
 
