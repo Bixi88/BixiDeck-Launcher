@@ -1,9 +1,23 @@
 package com.example.decklauncher
 
+import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.LauncherApps
 import android.graphics.Color
+import android.hardware.input.InputManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -12,16 +26,48 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), DeckHost {
 
     private lateinit var repo: AppRepository
+    private lateinit var sound: SoundEngine
     private lateinit var state: LauncherState
     private var lastStickMove = 0L
     private val consumedKeys = mutableSetOf<Int>()
+    private val main = Handler(Looper.getMainLooper())
+    private var pendingPick: ((Uri) -> Unit)? = null
+
+    private val pickDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val cb = pendingPick
+        pendingPick = null
+        if (uri != null) cb?.invoke(uri)
+    }
+    private val pickTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val cb = pendingPick
+        pendingPick = null
+        if (uri != null) cb?.invoke(uri)
+    }
+    private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) { state.detectGamepad(this@MainActivity) }
+        override fun onInputDeviceRemoved(deviceId: Int) { state.detectGamepad(this@MainActivity) }
+        override fun onInputDeviceChanged(deviceId: Int) { state.detectGamepad(this@MainActivity) }
+    }
+
+    private val vibrator: Vibrator? by lazy {
+        if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,52 +76,80 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         repo = AppRepository(applicationContext)
-        state = LauncherState(repo, ::launchApp, ::openSystemPanel)
-        setContent { LauncherScreen(state, repo) }
+        sound = SoundEngine(applicationContext, repo)
+        state = LauncherState(repo, sound, this)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                state.handleBack()
+            }
+        })
+        setContent { LauncherScreen(state) }
     }
 
     override fun onResume() {
         super.onResume()
         state.requestRefresh()
         state.detectGamepad(this)
-        applySystemBars()
+        applyPrefs()
+        getSystemService(InputManager::class.java)?.registerInputDeviceListener(inputListener, null)
+        sound.resumeMusic()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sound.pauseMusic()
+        sound.stopPreview()
+        getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(inputListener)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        sound.release()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Tasto Home premuto mentre siamo già aperti: torna all'inizio
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) state.select(0)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) state.goHome()
     }
 
-    /** 0 = nessuna barra, 1 = barre di sistema, 2 = solo status bar disegnata dall'app. */
+    // ---------------------------------------------------------------- DeckHost
+
+    override fun applyPrefs() {
+        val dex = repo.getBool(LauncherState.KEY_DEX, false)
+        requestedOrientation = if (dex) {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } else when (repo.getInt(LauncherState.KEY_ORIENTATION, 0)) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        applySystemBars()
+    }
+
+    /** Schermo intero nasconde la barra di navigazione; la barra di stato dipende dalla modalità scelta. */
     private fun applySystemBars() {
-        val mode = repo.getInt(LauncherState.KEY_STATUSBAR, 2)
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            val controller = window.insetsController ?: return
-            if (mode == 1) {
-                controller.show(WindowInsets.Type.systemBars())
-            } else {
-                controller.hide(WindowInsets.Type.systemBars())
-                controller.systemBarsBehavior =
-                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
+        val fullscreen = repo.getBool(LauncherState.KEY_FULLSCREEN, true) && !repo.getBool(LauncherState.KEY_DEX, false)
+        val showStatus = repo.getInt(LauncherState.KEY_STATUSBAR, 2) == 1
+        if (Build.VERSION.SDK_INT >= 30) {
+            val c = window.insetsController ?: return
+            if (showStatus) c.show(WindowInsets.Type.statusBars()) else c.hide(WindowInsets.Type.statusBars())
+            if (fullscreen) c.hide(WindowInsets.Type.navigationBars()) else c.show(WindowInsets.Type.navigationBars())
+            c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (mode == 1) {
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            } else {
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            if (!showStatus) flags = flags or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_FULLSCREEN
+            if (fullscreen) {
+                flags = flags or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             }
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = flags
         }
     }
 
-    private fun launchApp(packageName: String): Boolean {
-        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+    override fun launchPackage(pkg: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return try {
             startActivity(intent)
@@ -85,13 +159,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun launchRom(uri: String): Boolean {
+        val u = Uri.parse(uri)
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(u, "application/octet-stream")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        view.clipData = ClipData.newRawUri("rom", u)
+        return try {
+            startActivity(Intent.createChooser(view, "Apri con").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    override fun launchShortcut(pkg: String, id: String): Boolean {
+        return try {
+            val la = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+            la.startShortcut(pkg, id, null, null, Process.myUserHandle())
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** Collegamenti di sistema (nessun permesso richiesto: sono schermate di Impostazioni). */
-    private fun openSystemPanel(kind: TileKind) {
+    override fun openSystem(kind: TileKind) {
         val action = when (kind) {
             TileKind.BLUETOOTH -> Settings.ACTION_BLUETOOTH_SETTINGS
             TileKind.SCREEN -> Settings.ACTION_DISPLAY_SETTINGS
             else -> Settings.ACTION_SETTINGS
         }
+        openSettings(action)
+    }
+
+    private fun openSettings(action: String) {
         try {
             startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
@@ -102,6 +204,102 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun requestDefaultLauncher() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                if (rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    state.showToast("GAMEDECK È GIÀ IL LAUNCHER PREDEFINITO")
+                } else {
+                    try {
+                        roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                    } catch (e: Exception) {
+                        openSettings(Settings.ACTION_HOME_SETTINGS)
+                    }
+                }
+                return
+            }
+        }
+        openSettings(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    override fun uninstall(pkg: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            state.showToast("IMPOSSIBILE DISINSTALLARE")
+        }
+    }
+
+    override fun openStore(pkg: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e2: Exception) {
+                state.showToast("NESSUNO STORE DISPONIBILE")
+            }
+        }
+    }
+
+    override fun openAppDetails(pkg: String) {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            state.showToast("IMPOSSIBILE APRIRE LE INFORMAZIONI")
+        }
+    }
+
+    override fun pickAudio(onPick: (Uri) -> Unit) {
+        pendingPick = onPick
+        pickDoc.launch(arrayOf("audio/*"))
+    }
+
+    override fun pickImage(onPick: (Uri) -> Unit) {
+        pendingPick = onPick
+        pickDoc.launch(arrayOf("image/*"))
+    }
+
+    override fun pickFolder(onPick: (Uri) -> Unit) {
+        pendingPick = { uri ->
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: Exception) {
+            }
+            onPick(uri)
+        }
+        pickTree.launch(null)
+    }
+
+    override fun vibrate() {
+        try {
+            vibrator?.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Exception) {
+        }
+    }
+
+    override fun runBg(work: () -> Unit) {
+        Thread {
+            try {
+                work()
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
+    override fun post(block: () -> Unit) {
+        main.post { block() }
+    }
+
+    // ---------------------------------------------------------------- input
+
     // Intercettiamo i tasti prima della gerarchia di view, così il focus di Compose non li "ruba".
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         when (event.action) {
@@ -111,21 +309,14 @@ class MainActivity : ComponentActivity() {
                 return handled || super.dispatchKeyEvent(event)
             }
             KeyEvent.ACTION_UP -> {
-                if (consumedKeys.remove(event.keyCode)) {
-                    state.onKeyUp(event.keyCode)
-                    return true
-                }
+                state.onKeyUp(event.keyCode)
+                if (consumedKeys.remove(event.keyCode)) return true
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && state.handleBack()) return true
-        return super.onKeyDown(keyCode, event)
-    }
-
-    // Levetta sinistra: alternativa alla croce direzionale, levetta destra per il tester
+    // Levetta sinistra: alternativa alla croce direzionale, levette e grilletti per il tester
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         val isStick = event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         if (isStick && event.action == MotionEvent.ACTION_MOVE) {
@@ -133,7 +324,9 @@ class MainActivity : ComponentActivity() {
             val ly = event.getAxisValue(MotionEvent.AXIS_Y)
             val rx = event.getAxisValue(MotionEvent.AXIS_Z)
             val ry = event.getAxisValue(MotionEvent.AXIS_RZ)
-            state.updateSticks(lx, ly, rx, ry)
+            val lt = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+            val rt = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+            state.updateSticks(lx, ly, rx, ry, lt, rt)
 
             val now = SystemClock.uptimeMillis()
             if ((kotlin.math.abs(lx) > 0.6f || kotlin.math.abs(ly) > 0.6f) && now - lastStickMove > 170) {

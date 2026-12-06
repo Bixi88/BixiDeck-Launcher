@@ -102,6 +102,32 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import android.provider.Settings
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -111,45 +137,85 @@ import java.util.Locale
 
 // ---------------------------------------------------------------- palette
 
-private val BgTop = Color(0xFF06081C)
-private val BgMid = Color(0xFF080D31)
-private val BgGlow = Color(0xFF12235F)
-private val PanelBlue = Color(0xFF151A4E)
-private val PanelLine = Color(0xFF2A2F5E)
-private val Cyan = Color(0xFF2ED9F2)
-private val TextMain = Color(0xFFEFF2FF)
-private val TextDim = Color(0xFF8792B8)
-private val TextSoft = Color(0xFF5A67A0)
-private val TileBg = Color(0xFF3B4054)
-private val TileBorder = Color(0xFF747A8E)
-private val BlueFill = Color(0xFF2C4BFF)
-private val Yellow = Color(0xFFFFD93D)
+internal val BgTop = Color(0xFF06081C)
+internal val BgMid = Color(0xFF080D31)
+internal val BgGlow = Color(0xFF12235F)
+internal val PanelBlue = Color(0xFF151A4E)
+internal val PanelLine = Color(0xFF2A2F5E)
+internal var Cyan by mutableStateOf(Color(0xFF2ED9F2))
+internal val TextMain = Color(0xFFEFF2FF)
+internal val TextDim = Color(0xFF8792B8)
+internal val TextSoft = Color(0xFF5A67A0)
+internal val TileBg = Color(0xFF3B4054)
+internal val TileBorder = Color(0xFF747A8E)
+internal val BlueFill = Color(0xFF2C4BFF)
+internal val Yellow = Color(0xFFFFD93D)
 
-private val PixelFamily = FontFamily(Font(R.font.zpix, FontWeight.Normal))
+internal val PixelFamily = FontFamily(Font(R.font.zpix, FontWeight.Normal))
 
 // ---------------------------------------------------------------- root
 
+internal val LocalNavScheme = compositionLocalOf { 4 }
+
+/** Etichetta di un tasto frontale (A/B/X/Y) secondo lo schema scelto in Preferenze. */
+internal fun faceLabel(scheme: Int, key: String): String = when (scheme) {
+    1 -> when (key) {
+        "A" -> "X"
+        "B" -> "○"
+        "X" -> "□"
+        "Y" -> "△"
+        else -> key
+    }
+    2 -> "#$key"
+    else -> key
+}
+
+internal fun shoulderLabel(scheme: Int, key: String): String =
+    if (scheme == 3) {
+        when (key) {
+            "L1" -> "LB"
+            "R1" -> "RB"
+            "L2" -> "LT"
+            "R2" -> "RT"
+            else -> key
+        }
+    } else key
+
 @Composable
-fun LauncherScreen(state: LauncherState, repo: AppRepository) {
-    LaunchedEffect(state.refreshTick) {
-        val list = withContext(Dispatchers.Default) { repo.loadApps() }
-        state.updateApps(list)
+fun LauncherScreen(state: LauncherState) {
+    val repo = state.repo
+    val theme = DeckThemes[state.themeId.coerceIn(0, DeckThemes.lastIndex)]
+    SideEffect { Cyan = theme.accent }
+
+    LaunchedEffect(state.refreshTick, state.foldersEnabled, state.folderShortcuts) {
+        val loaded = withContext(Dispatchers.Default) {
+            val a = repo.loadApps()
+            val r = repo.loadRoms()
+            val s = if (state.foldersEnabled && state.folderShortcuts) repo.loadShortcuts(a.map { it.packageName }) else emptyList()
+            Triple(a, r, s)
+        }
+        state.updateAll(loaded.first, loaded.second, loaded.third)
     }
     LaunchedEffect(state.toast) {
         if (state.toast != null) {
-            delay(1500)
+            delay(1800)
             state.clearToast()
         }
     }
-    LaunchedEffect(state.playingSound) {
+    LaunchedEffect(state.playingSound, state.playingStamp) {
         if (state.playingSound >= 0) {
-            var p = 0f
-            while (p < 1f && state.playingSound >= 0) {
+            val dur = state.playingDuration.coerceAtLeast(200)
+            var elapsed = 0
+            while (elapsed < dur && state.playingSound >= 0) {
                 delay(40)
-                p += 0.035f
-                state.advancePlaying(p)
+                elapsed += 40
+                state.advancePlaying((elapsed / dur.toFloat()).coerceAtMost(1f))
             }
         }
+    }
+    LaunchedEffect(Unit) {
+        delay(500)
+        state.sound.play(0)
     }
     var lastToast by remember { mutableStateOf("") }
     state.toast?.let { lastToast = it }
@@ -157,7 +223,7 @@ fun LauncherScreen(state: LauncherState, repo: AppRepository) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(BgTop, BgMid, BgGlow)))
+            .background(Brush.verticalGradient(listOf(theme.top, theme.mid, theme.glow)))
             // Solo i lati (notch in landscape): in verticale usiamo sempre l'altezza intera
             // dello schermo, così le proporzioni restano identiche con o senza barre di sistema.
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -167,65 +233,68 @@ fun LauncherScreen(state: LauncherState, repo: AppRepository) {
         val wPx = constraints.maxWidth.toFloat()
         val hPx = constraints.maxHeight.toFloat()
 
-        // Aloni azzurri di sfondo
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(Color(0x773A62F0), Color(0x00000000)),
-                        center = Offset(wPx * 0.82f, hPx * 0.42f),
-                        radius = hPx * 1.25f,
+        CompositionLocalProvider(LocalNavScheme provides state.navButtons) {
+            // Aloni di sfondo
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(theme.glowA.copy(alpha = 0.47f), Color(0x00000000)),
+                            center = Offset(wPx * 0.82f, hPx * 0.42f),
+                            radius = hPx * 1.25f,
+                        )
                     )
-                )
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(Color(0x331B3BC0), Color(0x00000000)),
-                        center = Offset(wPx * 0.2f, hPx * 0.95f),
-                        radius = hPx * 0.9f,
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(theme.glowB.copy(alpha = 0.2f), Color(0x00000000)),
+                            center = Offset(wPx * 0.2f, hPx * 0.95f),
+                            radius = hPx * 0.9f,
+                        )
                     )
-                )
-        )
+            )
 
-        // Corpo: scorre di lato quando si cambia scheda
-        AnimatedContent(
-            targetState = state.tab,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                val dir = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 7 * dir } +
-                    fadeIn(tween(260))) togetherWith
-                    (slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 7 * dir } +
-                        fadeOut(tween(160)))
-            },
-            label = "body",
-        ) { tab ->
-            if (tab == LauncherState.TAB_SETTINGS) SettingsGrid(state, u, screenW)
-            else CollectionBody(state, repo, u, screenW, tab)
+            // Corpo: dissolvenza tra una scheda e l'altra (come nell'app di riferimento)
+            AnimatedContent(
+                targetState = state.tab,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (fadeIn(tween(260, delayMillis = 120, easing = FastOutSlowInEasing)) +
+                        scaleIn(tween(300, delayMillis = 120, easing = FastOutSlowInEasing), initialScale = 0.985f) +
+                        slideInHorizontally(tween(300, delayMillis = 120, easing = FastOutSlowInEasing)) { dir * it / 30 }) togetherWith
+                        fadeOut(tween(120)) using SizeTransform(clip = false) { _, _ -> snap() }
+                },
+                label = "body",
+            ) { tab ->
+                if (tab == LauncherState.TAB_SETTINGS) SettingsGrid(state, u, screenW)
+                else CollectionBody(state, u, screenW, tab)
+            }
+
+            if (state.ledOn) LedBorder(state, u, theme)
+            if (state.statusBarMode == 2) StatusBar(u, state.clock24, state.batteryPct)
+            TabPill(state, u, Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f))
+            BaseFooter(state, u, Modifier.align(Alignment.BottomCenter))
+            PanelHost(state, u, screenW)
+
+            AnimatedVisibility(
+                visible = state.toast != null,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(160)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
+                exit = fadeOut(tween(200)),
+            ) { ToastBox(lastToast, u) }
         }
-
-        StatusBar(u)
-        TabPill(state, u, Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f))
-        BaseFooter(state, u, Modifier.align(Alignment.BottomCenter))
-        PanelHost(state, u, screenW)
-
-        AnimatedVisibility(
-            visible = state.toast != null,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(tween(160)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
-            exit = fadeOut(tween(200)),
-        ) { ToastBox(lastToast, u) }
     }
 }
 
 // ---------------------------------------------------------------- testo
 
 @Composable
-private fun Px(
+internal fun Px(
     text: String,
     size: TextUnit,
     color: Color = TextMain,
@@ -256,12 +325,19 @@ private fun Px(
 // ---------------------------------------------------------------- status bar
 
 @Composable
-private fun StatusBar(u: Dp) {
+internal fun StatusBar(u: Dp, clock24: Boolean, showPct: Boolean) {
     var clock by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    var wifi by remember { mutableStateOf(true) }
+    var bt by remember { mutableStateOf(false) }
+    var air by remember { mutableStateOf(false) }
+    val cr = LocalContext.current.contentResolver
+    LaunchedEffect(clock24) {
+        val fmt = SimpleDateFormat(if (clock24) "HH:mm" else "h:mm a", Locale.getDefault())
         while (true) {
             clock = fmt.format(Date())
+            wifi = try { Settings.Global.getInt(cr, "wifi_on", 1) != 0 } catch (e: Exception) { true }
+            bt = try { Settings.Global.getInt(cr, "bluetooth_on", 0) != 0 } catch (e: Exception) { false }
+            air = try { Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) != 0 } catch (e: Exception) { false }
             delay(1000)
         }
     }
@@ -280,16 +356,17 @@ private fun StatusBar(u: Dp) {
             horizontalArrangement = Arrangement.spacedBy(u * 0.018f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(u * 0.04f)) { BluetoothGlyph() }
-            Box(Modifier.size(u * 0.045f)) { WifiGlyph() }
-            Box(Modifier.size(u * 0.04f)) { SignalGlyph() }
+            Box(Modifier.size(u * 0.04f).alpha(if (bt) 1f else 0.25f)) { BluetoothGlyph() }
+            Box(Modifier.size(u * 0.045f).alpha(if (wifi && !air) 1f else 0.25f)) { WifiGlyph() }
+            Box(Modifier.size(u * 0.04f).alpha(if (air) 0.25f else 1f)) { SignalGlyph() }
+            if (showPct && level >= 0) Px("$level%", sp(u * 0.032f), Ice)
             Box(Modifier.size(u * 0.062f)) { BatteryGlyph(level) }
         }
     }
 }
 
 @Composable
-private fun WifiGlyph() {
+internal fun WifiGlyph() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -311,10 +388,10 @@ private fun WifiGlyph() {
     }
 }
 
-private val Ice = Color(0xFFDCE3F5)
+internal val Ice = Color(0xFFDCE3F5)
 
 @Composable
-private fun rememberBatteryLevel(): Int {
+internal fun rememberBatteryLevel(): Int {
     val context = LocalContext.current
     var level by remember { mutableIntStateOf(-1) }
     DisposableEffect(context) {
@@ -332,7 +409,7 @@ private fun rememberBatteryLevel(): Int {
 }
 
 @Composable
-private fun BluetoothGlyph() {
+internal fun BluetoothGlyph() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -352,7 +429,7 @@ private fun BluetoothGlyph() {
 
 /** Icona "segnale" come nel riferimento: triangolo pieno con tacche. */
 @Composable
-private fun SignalGlyph() {
+internal fun SignalGlyph() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -367,7 +444,7 @@ private fun SignalGlyph() {
 }
 
 @Composable
-private fun VolumeGlyph() {
+internal fun VolumeGlyph() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -398,7 +475,7 @@ private fun VolumeGlyph() {
 }
 
 @Composable
-private fun BatteryGlyph(level: Int) {
+internal fun BatteryGlyph(level: Int) {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -432,7 +509,7 @@ private fun BatteryGlyph(level: Int) {
 // ---------------------------------------------------------------- barra schede
 
 @Composable
-private fun TabPill(state: LauncherState, u: Dp, modifier: Modifier = Modifier) {
+internal fun TabPill(state: LauncherState, u: Dp, modifier: Modifier = Modifier) {
     val pill = RoundedCornerShape(50)
     Row(
         modifier
@@ -454,7 +531,7 @@ private fun TabPill(state: LauncherState, u: Dp, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun TabItem(name: String, active: Boolean, u: Dp, onTap: () -> Unit) {
+internal fun TabItem(name: String, active: Boolean, u: Dp, onTap: () -> Unit) {
     val t by animateFloatAsState(if (active) 1f else 0f, tween(240, easing = FastOutSlowInEasing), label = "tab")
     Column(
         Modifier.pointerInput(Unit) { detectTapGestures { onTap() } },
@@ -481,7 +558,7 @@ private fun TabItem(name: String, active: Boolean, u: Dp, onTap: () -> Unit) {
 }
 
 @Composable
-private fun ShoulderChip(label: String, u: Dp) {
+internal fun ShoulderChip(label: String, u: Dp) {
     val r = RoundedCornerShape(u * 0.016f)
     Box(
         Modifier
@@ -492,64 +569,143 @@ private fun ShoulderChip(label: String, u: Dp) {
             .background(Color(0x33101834)),
         contentAlignment = Alignment.Center,
     ) {
-        Px(label, sp(u * 0.032f), Color(0xFFC3CCEA))
+        Px(shoulderLabel(LocalNavScheme.current, label), sp(u * 0.032f), Color(0xFFC3CCEA))
     }
 }
 
 // ---------------------------------------------------------------- raccolta
 
-@Composable
-private fun CollectionBody(state: LauncherState, repo: AppRepository, u: Dp, screenW: Dp, tab: Int) {
-    val items = state.visibleFor(tab)
-    val listState = rememberLazyListState()
-    val title = items.getOrNull(state.selected)?.label.orEmpty()
+/**
+ * Geometria delle carte in pixel, funzione di UNA sola posizione animata (`pos`, frazionaria).
+ * Niente LazyRow e niente larghezze animate nel layout: le carte hanno dimensione fissa e si
+ * muovono solo con graphicsLayer (traslazione + scala), quindi scorrimento e allargamento della
+ * carta selezionata non si contrastano più (era questa la causa della vibrazione).
+ */
+internal class CardGeo(val u: Float, val cs: Float) {
+    val wn = u * 0.246f * cs
+    val ws = u * 0.352f * cs
+    val gap = u * 0.02f
+    val anchor = u * 0.139f
+    val topSel = u * 0.033f
+    val topUn = u * 0.1345f
+    val hs = ws * 1.52f
+    val reflGap = u * 0.006f
+    val reflH = hs * 0.3f
+    val boxH = hs + reflGap + reflH
 
-    // La carta selezionata resta ancorata a sinistra, le altre scorrono
-    LaunchedEffect(state.selected, items.size) {
-        if (items.isNotEmpty()) listState.animateScrollToItem(state.selected.coerceAtMost(items.size - 1))
+    fun weight(i: Int, pos: Float): Float = (1f - abs(i - pos)).coerceIn(0f, 1f)
+
+    private fun sAt(i: Int, pos: Float): Float {
+        val f = floor(pos).toInt()
+        val fr = pos - f
+        val cum = (if (i > f) 1f - fr else 0f) + (if (i > f + 1) fr else 0f)
+        return i * (wn + gap) + (ws - wn) * cum
     }
 
-    Box(Modifier.fillMaxSize()) {
-        // Titolo: dissolvenza incrociata quando cambia il gioco
-        AnimatedContent(
-            targetState = title,
-            modifier = Modifier.padding(start = u * 0.135f, top = u * 0.206f).height(u * 0.1f),
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
-            label = "title",
-        ) { t ->
-            Px(t, sp(u * 0.062f), TextMain, bold = true, modifier = Modifier.padding(end = u * 0.1f))
+    private fun sPos(pos: Float): Float {
+        val f = floor(pos).toInt()
+        val fr = pos - f
+        return f * (wn + gap) + fr * (wn + gap + (ws - wn) * (1f - fr))
+    }
+
+    fun x(i: Int, pos: Float): Float = anchor + sAt(i, pos) - sPos(pos)
+    fun scale(i: Int, pos: Float): Float = (wn + (ws - wn) * weight(i, pos)) / ws
+    fun top(i: Int, pos: Float): Float = topUn + (topSel - topUn) * weight(i, pos)
+}
+
+@Composable
+internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) {
+    val items = state.visibleFor(tab)
+    val active = state.tab == tab
+    // Durante l'uscita dalla scheda il corpo vecchio non deve rincorrere la nuova selezione
+    var held by remember { mutableIntStateOf(state.selected) }
+    SideEffect { if (active && held != state.selected) held = state.selected }
+    val sel = (if (active) state.selected else held).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+
+    val density = LocalDensity.current
+    val cs = when (state.cardSize) {
+        0 -> 0.88f
+        2 -> 1.12f
+        else -> 1f
+    }
+    val geo = remember(u, cs) { CardGeo(with(density) { u.toPx() }, cs) }
+    val pos = remember { Animatable(sel.toFloat()) }
+    LaunchedEffect(sel, items.size) {
+        val target = sel.toFloat()
+        if (pos.value > (items.size - 1).coerceAtLeast(0)) pos.snapTo(target)
+        pos.animateTo(target, spring(dampingRatio = 1f, stiffness = 520f))
+    }
+    val count = remember(u, screenW, cs) {
+        ceil((screenW.value - u.value * 0.139f) / (u.value * 0.2f * cs)).toInt() + 3
+    }
+    val firstIndex by remember { derivedStateOf { (floor(pos.value).toInt() - 1).coerceAtLeast(0) } }
+
+    val itemsNow by rememberUpdatedState(items)
+    val hitFn: (Offset) -> Int = { off ->
+        var found = -1
+        val n = itemsNow.size
+        val ps = pos.value
+        val f = floor(ps).toInt()
+        val from = (f - 2).coerceAtLeast(0)
+        val to = (f + count).coerceAtMost(n - 1)
+        for (i in from..to) {
+            val s = geo.scale(i, ps)
+            val x = geo.x(i, ps)
+            val y = geo.top(i, ps)
+            if (off.x >= x && off.x <= x + geo.ws * s && off.y >= y && off.y <= y + geo.hs * s) found = i
+        }
+        found
+    }
+    val hit by rememberUpdatedState(hitFn)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { off ->
+                        val i = hit(off)
+                        if (state.tab == tab && i >= 0) {
+                            if (i == state.selected) state.launchAt(i) else state.select(i)
+                        }
+                    },
+                    onLongPress = { off ->
+                        val i = hit(off)
+                        if (state.tab == tab && i >= 0) itemsNow.getOrNull(i)?.let { state.toggleFavoriteId(it.id) }
+                    },
+                )
+            }
+    ) {
+        if (state.showTitle && items.isNotEmpty()) {
+            CollectionTitle(sel, items.getOrNull(sel)?.label.orEmpty(), u, screenW)
+        }
+        if (tab == 1 && state.foldersEnabled && state.folders.size > 1) {
+            FolderChips(state, u, Modifier.align(Alignment.TopEnd))
         }
 
-        LazyRow(
-            state = listState,
-            modifier = Modifier
-                .padding(top = u * 0.3f)
-                .fillMaxWidth()
-                .height(u * 0.7f),
-            contentPadding = PaddingValues(start = u * 0.139f, end = screenW * 0.6f),
-            horizontalArrangement = Arrangement.spacedBy(u * 0.02f),
-            verticalAlignment = Alignment.Top,
-        ) {
-            itemsIndexed(items, key = { _, app -> app.packageName }) { index, app ->
+        val last = (firstIndex + count).coerceAtMost(items.size - 1)
+        for (i in firstIndex..last) {
+            val e = items[i]
+            key(e.id) {
                 AppCard(
-                    app = app,
-                    repo = repo,
-                    selected = index == state.selected,
-                    favorite = app.packageName in state.favorites,
+                    entry = e,
+                    index = i,
+                    pos = pos,
+                    geo = geo,
+                    repo = state.repo,
+                    coverTick = state.coverTick,
+                    favorite = e.id in state.favorites,
+                    reflections = state.reflections,
                     u = u,
-                    onTap = {
-                        if (index == state.selected) state.launchAt(index) else state.select(index)
-                    },
-                    onLongPress = { state.toggleFavorite(app.packageName) },
                 )
             }
         }
         if (items.isEmpty()) {
             Px(
-                if (tab == 0) "NESSUN PREFERITO\nPREMI X" else "NESSUNA APP",
+                if (tab == 0) "NESSUN PREFERITO\nTIENI PREMUTA UNA CARTA\nO USA X > PREFERITI" else "NESSUNA APP",
                 sp(u * 0.04f),
                 TextDim,
-                maxLines = 2,
+                maxLines = 3,
                 align = TextAlign.Center,
                 modifier = Modifier.align(Alignment.Center),
             )
@@ -557,58 +713,109 @@ private fun CollectionBody(state: LauncherState, repo: AppRepository, u: Dp, scr
     }
 }
 
+/** Titolo: scivola lateralmente nella direzione del movimento, senza ridimensionare il contenitore. */
 @Composable
-private fun CollectionTitle(text: String, u: Dp, side: Dp) {
-    Px(
-        text,
-        sp(u * 0.045f),
-        Color(0xFF97A2DE),
-        maxLines = 1,
-        modifier = Modifier.padding(start = side),
-    )
+internal fun CollectionTitle(sel: Int, title: String, u: Dp, screenW: Dp) {
+    val w = screenW * 0.6f
+    AnimatedContent(
+        targetState = sel to title,
+        modifier = Modifier
+            .padding(start = u * 0.135f, top = u * 0.206f)
+            .height(u * 0.1f)
+            .width(w),
+        contentAlignment = Alignment.CenterStart,
+        transitionSpec = {
+            val dir = if (targetState.first >= initialState.first) 1 else -1
+            (fadeIn(tween(200, delayMillis = 70)) +
+                slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { dir * it / 12 }) togetherWith
+                (fadeOut(tween(110)) +
+                    slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -dir * it / 12 }) using
+                SizeTransform(clip = false) { _, _ -> snap() }
+        },
+        label = "title",
+    ) { pair ->
+        Px(pair.second, sp(u * 0.062f), TextMain, bold = true, modifier = Modifier.width(w))
+    }
 }
 
 @Composable
-private fun AppCard(
-    app: AppEntry,
-    repo: AppRepository,
-    selected: Boolean,
-    favorite: Boolean,
-    u: Dp,
-    onTap: () -> Unit,
-    onLongPress: () -> Unit,
-) {
-    val icon by produceState<AppIcon?>(null, app.packageName) {
-        value = withContext(Dispatchers.Default) { repo.loadIcon(app.packageName) }
+internal fun FolderChips(state: LauncherState, u: Dp, modifier: Modifier = Modifier) {
+    val list = state.folders
+    val n = list.size
+    val start = (state.folderIndex - 2).coerceIn(0, (n - 5).coerceAtLeast(0))
+    val end = (start + 5).coerceAtMost(n)
+    Row(
+        modifier.padding(top = u * 0.212f, end = u * 0.06f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(u * 0.012f),
+    ) {
+        Px(if (start > 0) "‹" else " ", sp(u * 0.034f), TextDim)
+        for (i in start until end) {
+            val f = list[i]
+            val on = i == state.folderIndex
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) Cyan else Color(0x66101834))
+                    .pointerInput(i) { detectTapGestures { state.setFolder(i) } }
+                    .padding(horizontal = u * 0.02f, vertical = u * 0.008f),
+            ) {
+                Px(f.label, sp(u * 0.026f), if (on) Color(0xFF04101E) else TextMain, bold = on)
+            }
+        }
+        Px(if (end < n) "›" else " ", sp(u * 0.034f), TextDim)
     }
-    // 0 = non selezionata, 1 = selezionata: tutto (misure, bordo, alone) segue questo valore
-    val p by animateFloatAsState(
-        if (selected) 1f else 0f,
-        tween(230, easing = FastOutSlowInEasing),
-        label = "sel",
-    )
-    val w = dpLerp(u * 0.246f, u * 0.352f, p)
-    val h = w * 1.52f
-    val top = dpLerp(u * 0.1345f, u * 0.033f, p)
-    val shape = RoundedCornerShape(u * 0.024f)
+}
 
-    Column(
+@Composable
+internal fun AppCard(
+    entry: AppEntry,
+    index: Int,
+    pos: Animatable<Float, AnimationVector1D>,
+    geo: CardGeo,
+    repo: AppRepository,
+    coverTick: Int,
+    favorite: Boolean,
+    reflections: Boolean,
+    u: Dp,
+) {
+    val density = LocalDensity.current
+    val icon by produceState<AppIcon?>(null, entry.id, coverTick) {
+        value = withContext(Dispatchers.Default) { repo.loadIcon(entry) }
+    }
+    val iconAlpha by animateFloatAsState(if (icon != null) 1f else 0f, tween(200), label = "iconA")
+    // 0 = non selezionata, 1 = selezionata: cambia solo per le (al massimo) due carte coinvolte
+    val p by remember(index, pos, geo) { derivedStateOf { geo.weight(index, pos.value) } }
+
+    val wDp = with(density) { geo.ws.toDp() }
+    val hDp = with(density) { geo.hs.toDp() }
+    val boxH = with(density) { geo.boxH.toDp() }
+    val reflGap = with(density) { geo.reflGap.toDp() }
+    val shape = RoundedCornerShape(u * 0.024f)
+    val cornerPx = geo.u * 0.024f
+    val glowR = geo.u * 0.05f
+    val ratio = geo.wn / geo.ws
+
+    Box(
         Modifier
-            .width(w)
-            .padding(top = top)
-            .pointerInput(app.packageName) {
-                detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() })
+            .size(wDp, boxH)
+            .graphicsLayer {
+                val ps = pos.value
+                val s = geo.scale(index, ps)
+                transformOrigin = TransformOrigin(0f, 0f)
+                translationX = geo.x(index, ps)
+                translationY = geo.top(index, ps)
+                scaleX = s
+                scaleY = s
             }
     ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(h)
-                .softGlow(Color.White, u * 0.05f, u * 0.024f, p)
-                .border(dpLerp(u * 0.002f, u * 0.0095f, p), colorLerp(Color(0x22FFFFFF), Color.White, p), shape)
+                .size(wDp, hDp)
+                .cardGlow({ p }, glowR, cornerPx)
                 .clip(shape)
         ) {
-            CardFace(app, icon, u, selected)
+            CardFace(entry, icon, u, iconAlpha)
             if (favorite) {
                 Box(
                     Modifier
@@ -623,12 +830,36 @@ private fun AppCard(
                 }
             }
         }
-        Reflection(app, icon, u, h, p)
+        // Bordo: spessore e colore seguono la selezione
+        Box(
+            Modifier
+                .size(wDp, hDp)
+                .drawBehind {
+                    val pv = p
+                    val s = ratio + (1f - ratio) * pv
+                    val bw = geo.u * (0.002f + 0.0075f * pv) / s
+                    drawRoundRect(
+                        color = colorLerp(Color(0x22FFFFFF), Color.White, pv),
+                        topLeft = Offset(bw / 2f, bw / 2f),
+                        size = Size(size.width - bw, size.height - bw),
+                        cornerRadius = CornerRadius(cornerPx),
+                        style = Stroke(bw),
+                    )
+                }
+        )
+        if (reflections) {
+            Reflection(
+                entry, icon, iconAlpha, u, hDp,
+                with(density) { geo.reflH.toDp() },
+                { p },
+                Modifier.offset(y = hDp + reflGap).width(wDp),
+            )
+        }
     }
 }
 
 /** Alone morbido attorno a un rettangolo arrotondato (indipendente dalla versione di Android). */
-private fun Modifier.softGlow(color: Color, radius: Dp, corner: Dp, strength: Float): Modifier =
+internal fun Modifier.softGlow(color: Color, radius: Dp, corner: Dp, strength: Float): Modifier =
     drawBehind {
         if (strength <= 0.01f) return@drawBehind
         val r = radius.toPx()
@@ -646,15 +877,39 @@ private fun Modifier.softGlow(color: Color, radius: Dp, corner: Dp, strength: Fl
         }
     }
 
+/** Come softGlow, ma l'intensità viene letta nella fase di disegno (nessuna ricomposizione). */
+internal fun Modifier.cardGlow(strength: () -> Float, radiusPx: Float, cornerPx: Float): Modifier =
+    drawBehind {
+        val st = strength()
+        if (st <= 0.01f) return@drawBehind
+        val steps = 9
+        for (i in 1..steps) {
+            val f = i / steps.toFloat()
+            val grow = radiusPx * f
+            drawRoundRect(
+                color = Color.White.copy(alpha = st * (1f - f) * (1f - f) * 0.34f),
+                topLeft = Offset(-grow, -grow),
+                size = Size(size.width + grow * 2f, size.height + grow * 2f),
+                cornerRadius = CornerRadius(cornerPx + grow),
+            )
+        }
+    }
+
 @Composable
-private fun Reflection(app: AppEntry, icon: AppIcon?, u: Dp, cardH: Dp, p: Float) {
-    val reflH = cardH * 0.3f
+internal fun Reflection(
+    app: AppEntry,
+    icon: AppIcon?,
+    iconAlpha: Float,
+    u: Dp,
+    cardH: Dp,
+    reflH: Dp,
+    p: () -> Float,
+    modifier: Modifier,
+) {
     Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = u * 0.006f)
+        modifier
             .height(reflH)
-            .graphicsLayer { clip = true; alpha = 0.28f + 0.17f * p }
+            .graphicsLayer { clip = true; alpha = 0.28f + 0.17f * p() }
             .drawWithContent {
                 drawContent()
                 drawRect(
@@ -674,14 +929,20 @@ private fun Reflection(app: AppEntry, icon: AppIcon?, u: Dp, cardH: Dp, p: Float
                 .height(cardH)
                 .graphicsLayer { scaleY = -1f }
         ) {
-            CardFace(app, icon, u, false)
+            CardFace(app, icon, u, iconAlpha)
         }
     }
 }
 
+internal fun entryColor(e: AppEntry): Color {
+    val key = if (e.platform.isNotEmpty()) e.platform else e.label
+    val hue = (key.hashCode() and 0xffff) % 360
+    return Color.hsv(hue.toFloat(), 0.5f, 0.45f)
+}
+
 @Composable
-private fun CardFace(app: AppEntry, icon: AppIcon?, u: Dp, selected: Boolean) {
-    val base = icon?.color ?: Color(0xFF1A2258)
+internal fun CardFace(app: AppEntry, icon: AppIcon?, u: Dp, iconAlpha: Float = 1f) {
+    val base = icon?.color ?: entryColor(app)
     Box(
         Modifier
             .fillMaxSize()
@@ -692,11 +953,18 @@ private fun CardFace(app: AppEntry, icon: AppIcon?, u: Dp, selected: Boolean) {
             Image(
                 bitmap = icon.image,
                 contentDescription = app.label,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
+                contentScale = if (icon.custom) ContentScale.Crop else ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = iconAlpha },
             )
         } else {
-            Px(app.label.take(1).uppercase(), sp(u * 0.1f), TextMain)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Px(app.label.take(1).uppercase(), sp(u * 0.1f), TextMain)
+                if (app.platform.isNotEmpty()) {
+                    Px(app.platform, sp(u * 0.03f), TextDim, align = TextAlign.Center, maxLines = 2)
+                }
+            }
         }
     }
 }
@@ -704,7 +972,7 @@ private fun CardFace(app: AppEntry, icon: AppIcon?, u: Dp, selected: Boolean) {
 // ---------------------------------------------------------------- footer
 
 @Composable
-private fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifier) {
+internal fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifier) {
     val settings = state.tab == LauncherState.TAB_SETTINGS
     val barAlpha by animateFloatAsState(if (settings) 1f else 0f, tween(260), label = "footBar")
     val side = u * 0.083f
@@ -750,7 +1018,7 @@ private fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifie
                         HintLabel("SELEZIONE", u)
                     } else {
                         Spacer(Modifier.width(u * 0.03f))
-                        HintPill("X", "OPZIONI", u) { state.toggleFavorite() }
+                        HintPill("X", "OPZIONI", u) { state.openOptions() }
                         Spacer(Modifier.width(u * 0.019f))
                         HintPill("Y", "RIPRODUCI CASUALE", u) { state.launchRandom() }
                         Spacer(Modifier.width(u * 0.019f))
@@ -763,12 +1031,12 @@ private fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun Signature(u: Dp) {
+internal fun Signature(u: Dp) {
     Px("GAMEDECK", sp(u * 0.036f), Color(0xFF7C8AE0), letterSpacing = 1.sp, bold = true)
 }
 
 @Composable
-private fun HintKey(
+internal fun HintKey(
     glyph: (@Composable () -> Unit)?,
     letter: String?,
     u: Dp,
@@ -785,14 +1053,37 @@ private fun HintKey(
                 .background(if (light) Color(0xFF56619A) else Color(0xFF4A5170)),
             contentAlignment = Alignment.Center,
         ) {
-            Px(letter.orEmpty(), sp(diameter * 0.52f), Color(0xFFE6EAFA), bold = true)
+            val scheme = LocalNavScheme.current
+            val raw = letter.orEmpty()
+            val label = if (raw == "A" || raw == "B" || raw == "X" || raw == "Y") faceLabel(scheme, raw) else shoulderLabel(scheme, raw)
+            if (label.startsWith("#")) {
+                DotsGlyph(label.removePrefix("#"), diameter * 0.62f)
+            } else {
+                Px(label, sp(diameter * 0.52f), Color(0xFFE6EAFA), bold = true)
+            }
         }
     }
     Spacer(Modifier.width(u * 0.016f))
 }
 
+/** Quattro puntini a losanga: si accende quello del tasto indicato (stile "pallini"). */
 @Composable
-private fun HintPill(letter: String, label: String, u: Dp, onTap: (() -> Unit)? = null) {
+internal fun DotsGlyph(which: String, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val r = w * 0.13f
+        fun dot(x: Float, y: Float, key: String) {
+            drawCircle(if (key == which) Color.White else Color(0x669AA4C4), r, Offset(w * x, w * y))
+        }
+        dot(0.5f, 0.15f, "Y")
+        dot(0.15f, 0.5f, "X")
+        dot(0.85f, 0.5f, "B")
+        dot(0.5f, 0.85f, "A")
+    }
+}
+
+@Composable
+internal fun HintPill(letter: String, label: String, u: Dp, onTap: (() -> Unit)? = null) {
     Row(
         Modifier
             .height(u * 0.104f)
@@ -808,12 +1099,12 @@ private fun HintPill(letter: String, label: String, u: Dp, onTap: (() -> Unit)? 
 }
 
 @Composable
-private fun HintLabel(text: String, u: Dp) {
+internal fun HintLabel(text: String, u: Dp) {
     Px(text, sp(u * 0.028f), Color(0xFFE3E8F8), letterSpacing = 1.sp, bold = true)
 }
 
 @Composable
-private fun DpadGlyph(size: Dp) {
+internal fun DpadGlyph(size: Dp) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -827,7 +1118,7 @@ private fun DpadGlyph(size: Dp) {
 // ---------------------------------------------------------------- griglia impostazioni
 
 @Composable
-private fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
+internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
     val listState = rememberLazyListState()
     val rowStates = remember(state.sections) { state.sections.map { LazyListState() } }
 
@@ -921,7 +1212,7 @@ private fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
 
 /** Barra sotto ogni riga: segue lo scorrimento orizzontale (come nell'app originale). */
 @Composable
-private fun RowScrollBar(rs: LazyListState, cols: Int, u: Dp, screenW: Dp) {
+internal fun RowScrollBar(rs: LazyListState, cols: Int, u: Dp, screenW: Dp) {
     if (cols <= 5) {
         Spacer(Modifier.height(u * 0.009f))
         return
@@ -947,7 +1238,7 @@ private fun RowScrollBar(rs: LazyListState, cols: Int, u: Dp, screenW: Dp) {
 }
 
 @Composable
-private fun TileView(tile: SettingsTile, u: Dp, focused: Boolean, onTap: () -> Unit) {
+internal fun TileView(tile: SettingsTile, u: Dp, focused: Boolean, onTap: () -> Unit) {
     val scale by animateFloatAsState(
         if (focused) 1.18f else 1f,
         spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
@@ -984,16 +1275,6 @@ private fun TileView(tile: SettingsTile, u: Dp, focused: Boolean, onTap: () -> U
             contentAlignment = Alignment.Center,
         ) {
             TileGlyph(tile.kind, Modifier.size(iconSize * 0.55f))
-            if (tile.pro) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .background(Yellow)
-                        .padding(horizontal = u * 0.011f, vertical = u * 0.003f),
-                ) {
-                    Px("PRO", sp(u * 0.02f), Color(0xFF1A1400), bold = true, lineHeightMult = 1.1f)
-                }
-            }
         }
         Box(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = u * 0.01f),
@@ -1013,17 +1294,19 @@ private fun TileView(tile: SettingsTile, u: Dp, focused: Boolean, onTap: () -> U
     }
 }
 
-private fun tileGradient(tile: SettingsTile): Brush = when (tile.kind) {
-    TileKind.THEME_HORIZON -> Brush.verticalGradient(listOf(Color(0xFFFF8A4C), Color(0xFF6A2BC9)))
-    TileKind.THEME_SPADES -> Brush.verticalGradient(listOf(Color(0xFF2B3B8F), Color(0xFF06070E)))
-    TileKind.THEME_REVERIE -> Brush.verticalGradient(listOf(Color(0xFF3F6BFF), Color(0xFF0A0C18)))
-    TileKind.THEME_WHITE -> Brush.verticalGradient(listOf(Color(0xFFF4F4F8), Color(0xFFD9D9E4)))
-    TileKind.LED -> Brush.verticalGradient(listOf(Color(0xFF0B0C12), Color(0xFF0B0C12)))
-    else -> Brush.verticalGradient(listOf(Color(tile.color), Color(tile.color).copy(alpha = 0.82f)))
+internal fun tileGradient(tile: SettingsTile): Brush {
+    themeIdForTile(tile.kind)?.let { id ->
+        val t = DeckThemes[id]
+        return Brush.verticalGradient(listOf(t.glowA, t.mid, t.top))
+    }
+    return when (tile.kind) {
+        TileKind.LED -> Brush.verticalGradient(listOf(Color(0xFF0B0C12), Color(0xFF0B0C12)))
+        else -> Brush.verticalGradient(listOf(Color(tile.color), Color(tile.color).copy(alpha = 0.82f)))
+    }
 }
 
 @Composable
-private fun TileGlyph(kind: TileKind, modifier: Modifier) {
+internal fun TileGlyph(kind: TileKind, modifier: Modifier) {
     val tint = if (kind == TileKind.THEME_WHITE) Color(0xFF3A3A48) else Color.White
     Canvas(modifier) {
         val w = size.width
@@ -1159,12 +1442,6 @@ private fun TileGlyph(kind: TileKind, modifier: Modifier) {
                 drawCircle(tint, w * 0.07f, Offset(w * 0.5f, h * 0.22f))
                 drawRoundRect(tint, Offset(w * 0.42f, h * 0.4f), Size(w * 0.16f, h * 0.42f), androidx.compose.ui.geometry.CornerRadius(w * 0.03f))
             }
-            TileKind.COMMUNITY -> {
-                drawCircle(tint, w * 0.16f, Offset(w * 0.3f, h * 0.36f), style = s)
-                drawCircle(tint, w * 0.16f, Offset(w * 0.7f, h * 0.36f), style = s)
-                drawArc(tint, 200f, 140f, false, Offset(w * 0.12f, h * 0.5f), Size(w * 0.36f, h * 0.36f), style = s)
-                drawArc(tint, 200f, 140f, false, Offset(w * 0.52f, h * 0.5f), Size(w * 0.36f, h * 0.36f), style = s)
-            }
             else -> {
                 // temi: rettangolo con gradiente
                 drawRoundRect(tint.copy(alpha = 0.9f), Offset(w * 0.06f, h * 0.12f), Size(w * 0.88f, h * 0.76f), androidx.compose.ui.geometry.CornerRadius(w * 0.08f), style = Stroke(w * 0.07f))
@@ -1176,7 +1453,7 @@ private fun TileGlyph(kind: TileKind, modifier: Modifier) {
 // ---------------------------------------------------------------- pannelli
 
 @Composable
-private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
+internal fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
     var lastPanel by remember { mutableStateOf(DeckPanel.NONE) }
     LaunchedEffect(state.panel) {
         if (state.panel != DeckPanel.NONE) lastPanel = state.panel
@@ -1190,7 +1467,11 @@ private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
     )
     if (shown == DeckPanel.NONE || progress <= 0.01f) return
 
-    val pw = screenW * 0.815f
+    val pw = when (shown) {
+        DeckPanel.TOUCH -> screenW
+        DeckPanel.OPTIONS -> screenW * 0.34f
+        else -> screenW * 0.815f
+    }
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -1205,7 +1486,7 @@ private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
                 .align(Alignment.CenterEnd)
                 .offset(x = pw * (1f - progress))
                 .background(
-                    if (shown == DeckPanel.GAMEPAD) Brush.verticalGradient(listOf(Color(0xFF05060B), Color(0xFF05060B)))
+                    if (shown == DeckPanel.GAMEPAD || shown == DeckPanel.TOUCH) Brush.verticalGradient(listOf(Color(0xFF05060B), Color(0xFF05060B)))
                     else Brush.verticalGradient(listOf(Color(0xFF0D1676), Color(0xFF070C54)))
                 )
                 .border(1.dp, PanelLine)
@@ -1217,6 +1498,9 @@ private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
                 DeckPanel.FOLDERS -> FoldersPanel(state, u, pw, screenW)
                 DeckPanel.GAMEPAD -> GamepadPanel(state, u, pw)
                 DeckPanel.INFO -> InfoPanel(state, u, pw)
+                DeckPanel.TOUCH -> TouchPanel(state, u, pw)
+                DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.LED, DeckPanel.ANALYZE,
+                DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK -> ListPanel(state, shown, u, pw)
                 DeckPanel.NONE -> Unit
             }
         }
@@ -1224,7 +1508,7 @@ private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
 }
 
 @Composable
-private fun PanelFooter(
+internal fun PanelFooter(
     state: LauncherState,
     u: Dp,
     pw: Dp,
@@ -1259,7 +1543,7 @@ private fun PanelFooter(
 }
 
 @Composable
-private fun NavHints(u: Dp) {
+internal fun NavHints(u: Dp) {
     HintKey({ DpadGlyph(u * 0.055f) }, null, u)
     HintLabel("NAVIGA", u)
     Spacer(Modifier.width(u * 0.048f))
@@ -1270,7 +1554,7 @@ private fun NavHints(u: Dp) {
 // ---------------------------------------------------------------- preferenze
 
 @Composable
-private fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
+internal fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
     val u = ru * 1.85f
     val scroll = rememberScrollState()
     val positions = remember { mutableStateMapOf<Int, Int>() }
@@ -1292,30 +1576,24 @@ private fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
                 Modifier
                     .onGloballyPositioned { positions[index] = it.positionInParent().y.toInt() }
                     .fillMaxWidth()
+                    .pointerInput(index) { detectTapGestures { state.tapPref(index) } }
             }
 
             SectionHeader("GENERALE", u)
             PrefRow(0, state.prefFocus, mark(0), u) {
-                Column {
-                    Px("LINGUA", sp(u * 0.019f), TextDim)
-                    Spacer(Modifier.height(u * 0.008f))
-                    SelectBox(state.language, u, pw * 0.38f)
-                }
-            }
-            PrefRow(1, state.prefFocus, mark(1), u) {
                 CheckRow(state.fullscreen, "MODALITÀ SCHERMO INTERO", u)
             }
-            PrefRow(2, state.prefFocus, mark(2), u) {
+            PrefRow(1, state.prefFocus, mark(1), u) {
                 CheckRow(state.vibration, "VIBRAZIONE", u)
             }
-            PrefRow(3, state.prefFocus, mark(3), u) {
+            PrefRow(2, state.prefFocus, mark(2), u) {
                 CheckRow(
                     state.dex,
                     "COMPATIBILITÀ SAMSUNG DEX\n(DISABILITA LA FUNZIONE DI AVVIO PREDEFINITA)",
                     u,
                 )
             }
-            PrefRow(4, state.prefFocus, mark(4), u) {
+            PrefRow(3, state.prefFocus, mark(3), u) {
                 Box(
                     Modifier
                         .width(pw * 0.36f)
@@ -1336,42 +1614,42 @@ private fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
 
             Spacer(Modifier.height(u * 0.018f))
             SectionHeader("BARRA DI STATO DI SISTEMA", u)
-            PrefRow(5, state.prefFocus, mark(5), u) { RadioRow(state.statusBarMode == 0, "NESSUNO", u) }
-            PrefRow(6, state.prefFocus, mark(6), u) { RadioRow(state.statusBarMode == 1, "NATIVO", u) }
-            PrefRow(7, state.prefFocus, mark(7), u) { RadioRow(state.statusBarMode == 2, "PERSONALIZZATO", u) }
+            PrefRow(4, state.prefFocus, mark(4), u) { RadioRow(state.statusBarMode == 0, "NESSUNO", u) }
+            PrefRow(5, state.prefFocus, mark(5), u) { RadioRow(state.statusBarMode == 1, "NATIVO", u) }
+            PrefRow(6, state.prefFocus, mark(6), u) { RadioRow(state.statusBarMode == 2, "PERSONALIZZATO", u) }
 
             Spacer(Modifier.height(u * 0.018f))
             SectionHeader("PULSANTI DI NAVIGAZIONE", u)
-            PrefRow(8, state.prefFocus, mark(8), u) {
+            PrefRow(7, state.prefFocus, mark(7), u) {
                 NavGlyphRow(listOf("X", "Y", "A", "B"), state.navButtons == 0, u)
             }
-            PrefRow(9, state.prefFocus, mark(9), u) {
+            PrefRow(8, state.prefFocus, mark(8), u) {
                 NavGlyphRow(listOf("□", "△", "X", "○"), state.navButtons == 1, u)
             }
-            PrefRow(10, state.prefFocus, mark(10), u) {
+            PrefRow(9, state.prefFocus, mark(9), u) {
                 NavGlyphRow(listOf("●", "●", "●", "●"), state.navButtons == 2, u)
             }
-            PrefRow(11, state.prefFocus, mark(11), u) {
+            PrefRow(10, state.prefFocus, mark(10), u) {
                 RadioRow(state.navButtons == 3, "LB, LT, RB, RT", u)
             }
-            PrefRow(12, state.prefFocus, mark(12), u) {
+            PrefRow(11, state.prefFocus, mark(11), u) {
                 RadioRow(state.navButtons == 4, "L1, L2, R1, R2", u)
             }
 
             Spacer(Modifier.height(u * 0.018f))
             SectionHeader("ORIENTAMENTO", u)
-            PrefRow(13, state.prefFocus, mark(13), u) {
+            PrefRow(12, state.prefFocus, mark(12), u) {
                 RadioRow(state.orientation == 0, "LANDSCAPE PREDEFINITO", u)
             }
-            PrefRow(14, state.prefFocus, mark(14), u) {
+            PrefRow(13, state.prefFocus, mark(13), u) {
                 RadioRow(state.orientation == 1, "LANDSCAPE INVERSO", u)
             }
-            PrefRow(15, state.prefFocus, mark(15), u) {
+            PrefRow(14, state.prefFocus, mark(14), u) {
                 RadioRow(state.orientation == 2, "RILEVAMENTO AUTOMATICO LANDSCAPE", u)
             }
 
             Spacer(Modifier.height(u * 0.02f))
-            PrefRow(16, state.prefFocus, mark(16), u) {
+            PrefRow(15, state.prefFocus, mark(15), u) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(u * 0.006f))
@@ -1386,13 +1664,13 @@ private fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
 }
 
 @Composable
-private fun SectionHeader(text: String, u: Dp) {
+internal fun SectionHeader(text: String, u: Dp) {
     Px(text, sp(u * 0.022f), TextMain, letterSpacing = 1.sp, bold = true)
     Spacer(Modifier.height(u * 0.014f))
 }
 
 @Composable
-private fun PrefRow(index: Int, focus: Int, modifier: Modifier, u: Dp, content: @Composable () -> Unit) {
+internal fun PrefRow(index: Int, focus: Int, modifier: Modifier, u: Dp, content: @Composable () -> Unit) {
     val focused = focus == index
     val bg by animateColorAsState(
         if (focused) Color(0x1AFFFFFF) else Color.Transparent,
@@ -1420,7 +1698,7 @@ private fun PrefRow(index: Int, focus: Int, modifier: Modifier, u: Dp, content: 
 }
 
 @Composable
-private fun SelectBox(text: String, u: Dp, width: Dp) {
+internal fun SelectBox(text: String, u: Dp, width: Dp) {
     Row(
         Modifier
             .width(width)
@@ -1445,7 +1723,7 @@ private fun SelectBox(text: String, u: Dp, width: Dp) {
 }
 
 @Composable
-private fun CheckRow(checked: Boolean, label: String, u: Dp) {
+internal fun CheckRow(checked: Boolean, label: String, u: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CheckBox(checked, u)
         Spacer(Modifier.width(u * 0.026f))
@@ -1454,7 +1732,7 @@ private fun CheckRow(checked: Boolean, label: String, u: Dp) {
 }
 
 @Composable
-private fun CheckBox(checked: Boolean, u: Dp) {
+internal fun CheckBox(checked: Boolean, u: Dp) {
     val size = u * 0.028f
     Box(
         Modifier
@@ -1481,7 +1759,7 @@ private fun CheckBox(checked: Boolean, u: Dp) {
 }
 
 @Composable
-private fun RadioRow(selected: Boolean, label: String, u: Dp) {
+internal fun RadioRow(selected: Boolean, label: String, u: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Radio(selected, u)
         Spacer(Modifier.width(u * 0.026f))
@@ -1490,7 +1768,7 @@ private fun RadioRow(selected: Boolean, label: String, u: Dp) {
 }
 
 @Composable
-private fun Radio(selected: Boolean, u: Dp) {
+internal fun Radio(selected: Boolean, u: Dp) {
     val size = u * 0.03f
     Box(
         Modifier
@@ -1506,7 +1784,7 @@ private fun Radio(selected: Boolean, u: Dp) {
 }
 
 @Composable
-private fun NavGlyphRow(glyphs: List<String>, selected: Boolean, u: Dp) {
+internal fun NavGlyphRow(glyphs: List<String>, selected: Boolean, u: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Radio(selected, u)
         Spacer(Modifier.width(u * 0.016f))
@@ -1527,7 +1805,7 @@ private fun NavGlyphRow(glyphs: List<String>, selected: Boolean, u: Dp) {
 }
 
 @Composable
-private fun Note(text: String, u: Dp, width: Dp) {
+internal fun Note(text: String, u: Dp, width: Dp) {
     Spacer(Modifier.height(u * 0.008f))
     Px(text, sp(u * 0.014f), TextSoft, maxLines = 4, modifier = Modifier.width(width))
 }
@@ -1535,11 +1813,10 @@ private fun Note(text: String, u: Dp, width: Dp) {
 // ---------------------------------------------------------------- effetti sonori
 
 @Composable
-private fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
+internal fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
     val u = ru * 1.85f
     val scroll = rememberScrollState()
     val positions = remember { mutableStateMapOf<Int, Int>() }
-    val sampleSelection = remember { mutableStateMapOf<Int, Int>() }
 
     LaunchedEffect(state.soundFocus) {
         positions[state.soundFocus]?.let { y ->
@@ -1556,6 +1833,7 @@ private fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
         ) {
             state.soundNames.forEachIndexed { index, name ->
                 val focused = state.soundFocus == index
+                val labels = state.soundLabels(index)
                 Column(
                     Modifier
                         .onGloballyPositioned { positions[index] = it.positionInParent().y.toInt() }
@@ -1568,14 +1846,14 @@ private fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
                         Spacer(Modifier.width(u * 0.014f))
                         Box(Modifier.size(u * 0.024f)) { VolumeGlyph() }
                         Spacer(Modifier.width(u * 0.012f))
-                        SoundSlider(state.soundVolumes[index], u, pw * 0.22f)
+                        SoundSlider(state.soundVolumes[index], u, pw * 0.22f) { state.setVolume(index, it) }
                     }
                     Spacer(Modifier.height(u * 0.012f))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PlayButton(
                             active = state.playingSound == index,
-                            progress = if (state.playingSound == index) state.playingProgress else 0f,
                             u = u,
+                            onTap = { state.playSoundAt(index) },
                         )
                         Spacer(Modifier.width(u * 0.012f))
                         HatchedBar(
@@ -1584,15 +1862,20 @@ private fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(u * 0.012f))
-                        Box(Modifier.size(u * 0.026f)) { TrashGlyph() }
+                        Box(
+                            Modifier
+                                .size(u * 0.026f)
+                                .pointerInput(index) { detectTapGestures { state.deleteImported(index) } }
+                        ) { TrashGlyph() }
                     }
                     Spacer(Modifier.height(u * 0.01f))
                     SampleRow(
                         index = index,
-                        prefix = state.soundSamplePrefix[index],
-                        selected = sampleSelection[index] ?: 0,
+                        labels = labels,
+                        selected = state.soundSel[index],
                         u = u,
-                        onSelect = { sampleSelection[index] = it },
+                        onSelect = { state.selectSample(index, it) },
+                        onImport = { state.importSoundFor(index) },
                     )
                 }
                 Spacer(Modifier.height(u * 0.012f))
@@ -1604,7 +1887,7 @@ private fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
                     .onGloballyPositioned { positions[state.soundVolumes.size] = it.positionInParent().y.toInt() }
                     .clip(RoundedCornerShape(u * 0.006f))
                     .background(if (state.soundFocus == state.soundVolumes.size) Color(0x12FFFFFF) else Color.Transparent)
-                    .pointerInput(Unit) { detectTapGestures { state.activateSound() } }
+                    .pointerInput(Unit) { detectTapGestures { state.tapSoundRandom() } }
                     .padding(u * 0.008f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1613,13 +1896,26 @@ private fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
                 Px("RIPRODUZIONE CASUALE DEI BRANI IMPORTATI", sp(u * 0.018f), TextMain)
             }
         }
-        PanelFooter(state, ru, pw) { NavHints(ru) }
+        PanelFooter(state, ru, pw) {
+            Px("L1 R1 CAMPIONE   X IMPORTA   Y ELIMINA", sp(ru * 0.022f), TextDim, letterSpacing = 0.5.sp)
+            Spacer(Modifier.width(ru * 0.03f))
+            NavHints(ru)
+        }
     }
 }
 
 @Composable
-private fun SoundSlider(value: Float, u: Dp, width: Dp) {
-    Box(Modifier.width(width).height(u * 0.022f), contentAlignment = Alignment.CenterStart) {
+internal fun SoundSlider(value: Float, u: Dp, width: Dp, onChange: (Float) -> Unit) {
+    Box(
+        Modifier
+            .width(width)
+            .height(u * 0.022f)
+            .pointerInput(Unit) { detectTapGestures { o -> onChange((o.x / size.width).coerceIn(0f, 1f)) } }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ -> onChange((change.position.x / size.width).coerceIn(0f, 1f)) }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -1645,12 +1941,13 @@ private fun SoundSlider(value: Float, u: Dp, width: Dp) {
 }
 
 @Composable
-private fun PlayButton(active: Boolean, progress: Float, u: Dp) {
+internal fun PlayButton(active: Boolean, u: Dp, onTap: () -> Unit) {
     Box(
         Modifier
             .size(u * 0.038f)
             .clip(CircleShape)
-            .background(if (active) Cyan else Color(0xFF22C4E8)),
+            .background(if (active) Cyan else Color(0xFF22C4E8))
+            .pointerInput(Unit) { detectTapGestures { onTap() } },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(u * 0.018f)) {
@@ -1668,7 +1965,7 @@ private fun PlayButton(active: Boolean, progress: Float, u: Dp) {
 }
 
 @Composable
-private fun HatchedBar(progress: Float, u: Dp, modifier: Modifier = Modifier) {
+internal fun HatchedBar(progress: Float, u: Dp, modifier: Modifier = Modifier) {
     Box(modifier.height(u * 0.014f), contentAlignment = Alignment.CenterStart) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
@@ -1686,12 +1983,12 @@ private fun HatchedBar(progress: Float, u: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TrashGlyph() {
+internal fun TrashGlyph() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
         val c = Color(0xFF8E98BE)
-        drawRoundRect(c, Offset(w * 0.18f, h * 0.22f), Size(w * 0.64f, h * 0.66f), androidx.compose.ui.geometry.CornerRadius(w * 0.06f), style = Stroke(w * 0.08f))
+        drawRoundRect(c, Offset(w * 0.18f, h * 0.22f), Size(w * 0.64f, h * 0.66f), CornerRadius(w * 0.06f), style = Stroke(w * 0.08f))
         drawLine(c, Offset(w * 0.1f, h * 0.18f), Offset(w * 0.9f, h * 0.18f), w * 0.09f, StrokeCap.Round)
         drawLine(c, Offset(w * 0.38f, h * 0.34f), Offset(w * 0.38f, h * 0.74f), w * 0.07f)
         drawLine(c, Offset(w * 0.62f, h * 0.34f), Offset(w * 0.62f, h * 0.74f), w * 0.07f)
@@ -1699,25 +1996,22 @@ private fun TrashGlyph() {
 }
 
 @Composable
-private fun SampleRow(
+internal fun SampleRow(
     index: Int,
-    prefix: String,
+    labels: List<String>,
     selected: Int,
     u: Dp,
     onSelect: (Int) -> Unit,
+    onImport: () -> Unit,
 ) {
-    val names = listOf("NESSUNO") + if (prefix.isEmpty())
-        listOf("B-BIT", "AMBIENT", "BATTLE", "CARTOON", "CATHEDRAL", "CHIP")
-    else
-        (1..6).map { "$prefix$it" }
-
     Row(verticalAlignment = Alignment.Top) {
         Box(
             Modifier
                 .size(u * 0.05f)
                 .clip(RoundedCornerShape(u * 0.01f))
                 .background(Color(0xFF18205A))
-                .border(1.dp, Color(0xFF2C3C86), RoundedCornerShape(u * 0.01f)),
+                .border(1.dp, Color(0xFF2C3C86), RoundedCornerShape(u * 0.01f))
+                .pointerInput(index) { detectTapGestures { onImport() } },
             contentAlignment = Alignment.Center,
         ) { Px("+", sp(u * 0.026f), Color(0xFFB9C6FF)) }
         Spacer(Modifier.width(u * 0.012f))
@@ -1725,7 +2019,7 @@ private fun SampleRow(
             horizontalArrangement = Arrangement.spacedBy(u * 0.008f),
             contentPadding = PaddingValues(end = u * 0.02f),
         ) {
-            items(names.size) { i ->
+            items(labels.size) { i ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         Modifier
@@ -1748,14 +2042,15 @@ private fun SampleRow(
                             )
                         }
                     }
-                    Px(names[i], sp(u * 0.011f), TextDim, maxLines = 1)
+                    Px(labels[i], sp(u * 0.011f), TextDim, maxLines = 1)
                 }
             }
         }
     }
 }
 
-private fun sampleBrush(category: Int, index: Int): Brush {
+internal fun sampleBrush(category: Int, index: Int): Brush {
+    if (index == 0) return Brush.linearGradient(listOf(Color(0xFFE0B33B), Color(0xFF8B6BC0), Color(0xFF3B2A86)))
     val palette = listOf(
         Color(0xFF3B2A16), Color(0xFF8B3BE0), Color(0xFFE04B3B), Color(0xFF3BC7E0),
         Color(0xFF8CE03B), Color(0xFFE0B33B), Color(0xFFE03B8C), Color(0xFF3B6BE0),
@@ -1767,18 +2062,19 @@ private fun sampleBrush(category: Int, index: Int): Brush {
 // ---------------------------------------------------------------- cartelle
 
 @Composable
-private fun FoldersPanel(state: LauncherState, ru: Dp, pw: Dp, screenW: Dp) {
+internal fun FoldersPanel(state: LauncherState, ru: Dp, pw: Dp, screenW: Dp) {
     val u = ru * 1.85f
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.weight(1f).padding(start = pw * 0.05f, end = pw * 0.04f, top = u * 0.04f)) {
             Column(Modifier.weight(1f)) {
-                FolderRow(0, state.folderFocus, u) { CheckRow(state.foldersEnabled, "ABILITA CARTELLE", u) }
+                FolderRow(0, state.folderFocus, u, { state.tapFolder(0) }) { CheckRow(state.foldersEnabled, "ABILITA CARTELLE", u) }
                 Spacer(Modifier.height(u * 0.03f))
                 Px("INCLUDI CARTELLA", sp(u * 0.024f), TextMain, bold = true)
                 Spacer(Modifier.height(u * 0.022f))
-                FolderRow(1, state.folderFocus, u) { CheckRow(state.folderAll, "TUTTI", u) }
-                FolderRow(2, state.folderFocus, u) { CheckRow(state.folderFavorites, "APP PREFERITE", u) }
-                FolderRow(3, state.folderFocus, u) { CheckRow(state.folderShortcuts, "SCORCIATOIE", u) }
+                FolderRow(1, state.folderFocus, u, { state.tapFolder(1) }) { CheckRow(state.folderAll, "TUTTI", u) }
+                FolderRow(2, state.folderFocus, u, { state.tapFolder(2) }) { CheckRow(state.folderFavorites, "APP PREFERITE", u) }
+                FolderRow(3, state.folderFocus, u, { state.tapFolder(3) }) { CheckRow(state.folderGames, "GIOCHI", u) }
+                FolderRow(4, state.folderFocus, u, { state.tapFolder(4) }) { CheckRow(state.folderShortcuts, "SCORCIATOIE", u) }
                 Spacer(Modifier.height(u * 0.018f))
                 Px(
                     "*ANDROID RICHIEDE CHE GAMEDECK SIA CONFIGURATO COME LAUNCHER PRINCIPALE PER AVVIARE LE SCORCIATOIE DA ALTRE APP.",
@@ -1789,7 +2085,7 @@ private fun FoldersPanel(state: LauncherState, ru: Dp, pw: Dp, screenW: Dp) {
                 )
                 Spacer(Modifier.height(u * 0.012f))
                 Px(
-                    "**LE CARTELLE FUNZIONANO INSIEME ALLE PIATTAFORME CONFIGURATE DALL'ACCESSORIO RETRO GAME LOADER.",
+                    "**LE CARTELLE FUNZIONANO INSIEME ALLE PIATTAFORME TROVATE DAL CARICATORE GIOCHI RETRÒ. NELLA RACCOLTA SI CAMBIA CARTELLA CON L2/R2.",
                     sp(u * 0.014f),
                     TextSoft,
                     maxLines = 4,
@@ -1810,15 +2106,6 @@ private fun FoldersPanel(state: LauncherState, ru: Dp, pw: Dp, screenW: Dp) {
                 Px("ANTEPRIMA", sp(u * 0.024f), TextMain, bold = true)
                 Spacer(Modifier.height(u * 0.016f))
                 FoldersPreview(u, pw * 0.38f)
-                Spacer(Modifier.height(u * 0.02f))
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(u * 0.006f))
-                        .background(Yellow)
-                        .padding(horizontal = u * 0.016f, vertical = u * 0.008f),
-                ) {
-                    Px("QUESTA È UNA MODALITÀ DEMO", sp(u * 0.016f), Color(0xFF1A1400), bold = true)
-                }
             }
         }
         PanelFooter(state, ru, pw) {
@@ -1827,26 +2114,27 @@ private fun FoldersPanel(state: LauncherState, ru: Dp, pw: Dp, screenW: Dp) {
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .border(2.dp, Yellow, RoundedCornerShape(50))
-                    .background(Color(0x22FFD93D))
-                    .pointerInput(Unit) { detectTapGestures { state.toast = "IN ARRIVO" } }
+                    .border(2.dp, Cyan, RoundedCornerShape(50))
+                    .background(Color(0x2222D9F2))
+                    .pointerInput(Unit) { detectTapGestures { state.openPanel(DeckPanel.RETRO) } }
                     .padding(horizontal = u * 0.014f, vertical = u * 0.008f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HintKey(null, "Y", ru, light = true)
-                HintLabel("OTTIENI PRO PASS", ru)
+                HintLabel("IMPORTA ROM", ru)
             }
         }
     }
 }
 
 @Composable
-private fun FolderRow(index: Int, focus: Int, u: Dp, content: @Composable () -> Unit) {
+internal fun FolderRow(index: Int, focus: Int, u: Dp, onTap: () -> Unit, content: @Composable () -> Unit) {
     val focused = focus == index
     Row(
         Modifier
             .clip(RoundedCornerShape(u * 0.006f))
             .background(if (focused) Color(0x14FFFFFF) else Color.Transparent)
+            .pointerInput(index) { detectTapGestures { onTap() } }
             .padding(horizontal = u * 0.012f, vertical = u * 0.01f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1863,7 +2151,7 @@ private fun FolderRow(index: Int, focus: Int, u: Dp, content: @Composable () -> 
 }
 
 @Composable
-private fun FoldersPreview(u: Dp, width: Dp) {
+internal fun FoldersPreview(u: Dp, width: Dp) {
     val cards = listOf(
         Color(0xFFB9B9D8), Color(0xFF7FA9DD), Color(0xFFCFCFCF),
         Color(0xFF4B5FA8), Color(0xFFB7A6D6), Color(0xFF14214F),
@@ -1911,7 +2199,7 @@ private fun FoldersPreview(u: Dp, width: Dp) {
 // ---------------------------------------------------------------- tester gamepad
 
 @Composable
-private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
+internal fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
     val u = ru * 1.35f
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
@@ -1941,6 +2229,7 @@ private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
             drawLine(BlueFill, Offset(0f, size.height * 0.5f), Offset(size.width, size.height * 0.5f), 3f)
             drawLine(BlueFill, Offset(0f, 0f), Offset(0f, size.height), 3f)
             drawLine(BlueFill, Offset(size.width, 0f), Offset(size.width, size.height), 3f)
+            drawRect(BlueFill, Offset(0f, size.height * 0.2f), Size(size.width * state.triggerL, size.height * 0.6f))
         }
         Canvas(
             Modifier
@@ -1951,6 +2240,7 @@ private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
             drawLine(BlueFill, Offset(0f, size.height * 0.5f), Offset(size.width, size.height * 0.5f), 3f)
             drawLine(BlueFill, Offset(0f, 0f), Offset(0f, size.height), 3f)
             drawLine(BlueFill, Offset(size.width, 0f), Offset(size.width, size.height), 3f)
+            drawRect(BlueFill, Offset(size.width * (1f - state.triggerR), size.height * 0.2f), Size(size.width * state.triggerR, size.height * 0.6f))
         }
 
         // L1 / SELECT / R1 / START
@@ -1982,6 +2272,26 @@ private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
                     bold = true,
                 )
             }
+            Column(Modifier.padding(start = u * 0.012f, top = u * 0.07f)) {
+                if (state.gamepadConnected) {
+                    Px(state.gamepadName.uppercase(), sp(u * 0.017f), TextDim)
+                    fun f(v: Float) = String.format(java.util.Locale.US, "%.2f", v)
+                    fun line(name: String, o: Offset): String =
+                        if (state.polar) {
+                            val r = kotlin.math.sqrt(o.x * o.x + o.y * o.y)
+                            val a = Math.toDegrees(kotlin.math.atan2(-o.y.toDouble(), o.x.toDouble())).toInt()
+                            "$name R=${f(r)} A=$a"
+                        } else {
+                            "$name X=${f(o.x)} Y=${f(o.y)}"
+                        }
+                    Px(line("SX", state.stickL), sp(u * 0.017f), TextMain)
+                    Px(line("DX", state.stickR), sp(u * 0.017f), TextMain)
+                    Px("L2=${f(state.triggerL)} R2=${f(state.triggerR)}", sp(u * 0.017f), TextMain)
+                } else {
+                    Px("COLLEGA UN GAMEPAD PER PROVARLO", sp(u * 0.017f), TextDim)
+                    Px("PREMI B DUE VOLTE PER USCIRE", sp(u * 0.017f), TextDim)
+                }
+            }
         }
 
         // D-pad
@@ -1993,7 +2303,13 @@ private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
         // Stick sinistro
         GamepadStick(state.stickL, u, Modifier.offset(x = w * 0.3f, y = h * 0.42f).size(dpadW * 0.9f))
         // Polar
-        Box(Modifier.offset(x = w * 0.5f, y = h * 0.5f).size(u * 0.04f), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .offset(x = w * 0.5f, y = h * 0.5f)
+                .size(u * 0.04f)
+                .pointerInput(Unit) { detectTapGestures { state.togglePolar() } },
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
                 Modifier
                     .size(u * 0.026f)
@@ -2001,7 +2317,7 @@ private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
                     .background(Color(0xFFD8D8D8))
             )
         }
-        Px("Polare", sp(u * 0.016f), TextDim, modifier = Modifier.offset(x = w * 0.49f, y = h * 0.57f))
+        Px(if (state.polar) "Polare" else "Cartesiano", sp(u * 0.016f), TextDim, modifier = Modifier.offset(x = w * 0.47f, y = h * 0.57f))
 
         // Stick destro
         GamepadStick(state.stickR, u, Modifier.offset(x = w * 0.56f, y = h * 0.42f).size(dpadW * 0.9f))
@@ -2020,7 +2336,7 @@ private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
 }
 
 @Composable
-private fun GamepadKey(label: String, pressed: Boolean, u: Dp, modifier: Modifier) {
+internal fun GamepadKey(label: String, pressed: Boolean, u: Dp, modifier: Modifier) {
     Box(
         modifier
             .height(u * 0.055f)
@@ -2033,7 +2349,7 @@ private fun GamepadKey(label: String, pressed: Boolean, u: Dp, modifier: Modifie
 }
 
 @Composable
-private fun GamepadDpad(state: LauncherState, u: Dp, modifier: Modifier) {
+internal fun GamepadDpad(state: LauncherState, u: Dp, modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -2066,7 +2382,7 @@ private fun GamepadDpad(state: LauncherState, u: Dp, modifier: Modifier) {
 }
 
 @Composable
-private fun GamepadStick(stick: Offset, u: Dp, modifier: Modifier) {
+internal fun GamepadStick(stick: Offset, u: Dp, modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -2081,7 +2397,7 @@ private fun GamepadStick(stick: Offset, u: Dp, modifier: Modifier) {
 }
 
 @Composable
-private fun FaceButton(label: String, pressed: Boolean, u: Dp, modifier: Modifier) {
+internal fun FaceButton(label: String, pressed: Boolean, u: Dp, modifier: Modifier) {
     Box(
         modifier
             .clip(CircleShape)
@@ -2096,17 +2412,18 @@ private fun FaceButton(label: String, pressed: Boolean, u: Dp, modifier: Modifie
 // ---------------------------------------------------------------- informazioni
 
 @Composable
-private fun InfoPanel(state: LauncherState, ru: Dp, pw: Dp) {
+internal fun InfoPanel(state: LauncherState, ru: Dp, pw: Dp) {
     val u = ru * 1.85f
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).padding(start = pw * 0.06f, top = u * 0.06f)) {
             Px("GAMEDECK", sp(u * 0.04f), TextMain, bold = true)
             Spacer(Modifier.height(u * 0.02f))
-            InfoLine("VERSIONE", "0.1.0", u)
+            InfoLine("VERSIONE", "0.2.0", u)
             InfoLine("NAVIGAZIONE", "GAMEPAD (L1/R1, D-PAD, A/B/X/Y)", u)
-            InfoLine("PERMESSI", "NESSUNO", u)
+            InfoLine("PERMESSI", "SOLO VIBRAZIONE", u)
             InfoLine("RETE", "NESSUNA", u)
             InfoLine("PREFERITI E IMPOSTAZIONI", "SOLO IN LOCALE", u)
+            InfoLine("FILE E CARTELLE", "SELETTORE DI SISTEMA", u)
             Spacer(Modifier.height(u * 0.02f))
             Px(
                 "L'APP DISEGNA LA PROPRIA BARRA DI STATO E NON ACCEDE A INTERNET.",
@@ -2120,7 +2437,7 @@ private fun InfoPanel(state: LauncherState, ru: Dp, pw: Dp) {
 }
 
 @Composable
-private fun InfoLine(label: String, value: String, u: Dp) {
+internal fun InfoLine(label: String, value: String, u: Dp) {
     Row(Modifier.padding(vertical = u * 0.008f)) {
         Box(Modifier.width(u * 0.28f)) { Px(label, sp(u * 0.019f), TextDim) }
         Px(value, sp(u * 0.019f), TextMain)
@@ -2130,7 +2447,7 @@ private fun InfoLine(label: String, value: String, u: Dp) {
 // ---------------------------------------------------------------- toast
 
 @Composable
-private fun ToastBox(text: String, u: Dp) {
+internal fun ToastBox(text: String, u: Dp) {
     Box(
         Modifier
             .padding(bottom = u * 0.2f)
@@ -2145,4 +2462,4 @@ private fun ToastBox(text: String, u: Dp) {
 
 /** Dp -> Sp coerente con la densità (ignora la scala font di sistema per mantenere il layout). */
 @Composable
-private fun sp(value: Dp): TextUnit = with(LocalDensity.current) { value.toSp() }
+internal fun sp(value: Dp): TextUnit = with(LocalDensity.current) { value.toSp() }
