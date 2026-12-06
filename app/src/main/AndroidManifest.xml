@@ -2,11 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Unico permesso: VIBRATE (normale, concesso in automatico) per il feedback sui tasti.
-      Niente internet, niente storage, niente contatti: file e cartelle si scelgono col selettore di sistema.
+      Permessi:
+      - VIBRATE (normale) per il feedback sui tasti.
+      - INTERNET: usato SOLO per controllare/scaricare gli aggiornamenti dalle release GitHub del progetto.
+      - REQUEST_INSTALL_PACKAGES: per avviare l'installazione dell'APK scaricato (Android chiede conferma).
+      Niente storage, niente contatti: file e cartelle si scelgono col selettore di sistema.
       Per vedere le app installate basta questo <queries> (nessuna QUERY_ALL_PACKAGES).
     -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -46,5 +51,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>
