@@ -7,24 +7,37 @@ android {
     namespace = "com.example.decklauncher"
     compileSdk = 37
 
+    // Numero build: in CI è il numero dell'esecuzione GitHub (cresce a ogni build, coincide col tag "build-N").
+    val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+
     defaultConfig {
         applicationId = "com.example.decklauncher"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = if (buildNumber > 0) buildNumber else 1
+        versionName = "1.0.$buildNumber"
+        buildConfigField("int", "BUILD_NUMBER", buildNumber.toString())
+        // "utente/repo": in CI lo fornisce GitHub da solo (GITHUB_REPOSITORY), serve per cercare gli aggiornamenti.
+        val updateRepo = System.getenv("GITHUB_REPOSITORY") ?: ""
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
-    // Firma release: se in CI/ambiente ci sono le variabili KEYSTORE_*, usa quelle.
-    // Altrimenti usa la chiave debug, così l'APK è comunque installabile.
-    val hasKeystore = System.getenv("KEYSTORE_FILE") != null
+    // Firma release: chiave FISSA (app/deck-release.jks) così ogni build ha la stessa firma e
+    // Android permette di aggiornare sopra la versione già installata senza disinstallare.
+    // Se in CI ci sono i secret KEYSTORE_*, usa quelli (stessa chiave per tutte le build!).
     signingConfigs {
-        if (hasKeystore) {
-            create("release") {
-                storeFile = file(System.getenv("KEYSTORE_FILE"))
+        create("release") {
+            val envKeystore = System.getenv("KEYSTORE_FILE")
+            if (envKeystore != null) {
+                storeFile = file(envKeystore)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
+            } else {
+                storeFile = file("deck-release.jks")
+                storePassword = "deckrelease"
+                keyAlias = "deck"
+                keyPassword = "deckrelease"
             }
         }
     }
@@ -34,11 +47,14 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName(if (hasKeystore) "release" else "debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
