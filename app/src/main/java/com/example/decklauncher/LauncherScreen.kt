@@ -63,7 +63,7 @@ fun LauncherScreen(state: LauncherState, repo: AppRepository) {
     // Ricarica la lista app (fuori dal main thread) a ogni onResume
     LaunchedEffect(state.refreshTick) {
         val list = withContext(Dispatchers.Default) { repo.loadApps() }
-        state.setApps(list)
+        state.updateApps(list)
     }
 
     BoxWithConstraints(
@@ -146,7 +146,7 @@ private fun TabBar(state: LauncherState, u: Dp) {
             Column(
                 Modifier
                     .padding(horizontal = u * 0.04f)
-                    .pointerInput(i) { detectTapGestures { state.setTab(i) } },
+                    .pointerInput(i) { detectTapGestures { state.goToTab(i) } },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 BasicText(

@@ -36,7 +36,7 @@ class LauncherState(
 
     fun requestRefresh() { refreshTick++ }
 
-    fun setApps(list: List<AppEntry>) {
+    fun updateApps(list: List<AppEntry>) {
         apps = list
         clamp()
     }
@@ -56,7 +56,7 @@ class LauncherState(
         selected = 0
     }
 
-    fun setTab(index: Int) {
+    fun goToTab(index: Int) {
         tab = index.coerceIn(0, tabNames.size - 1)
         selected = 0
     }
