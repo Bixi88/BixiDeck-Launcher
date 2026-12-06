@@ -588,8 +588,8 @@ internal class CardGeo(val u: Float, val cs: Float) {
     val ws = u * 0.352f * cs
     val gap = u * 0.02f
     val anchor = u * 0.139f
-    val topSel = u * 0.033f
-    val topUn = u * 0.1345f
+    val topSel = u * 0.330f
+    val topUn = u * 0.4315f
     val hs = ws * 1.52f
     val reflGap = u * 0.006f
     val reflH = hs * 0.3f
