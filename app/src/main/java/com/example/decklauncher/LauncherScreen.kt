@@ -73,8 +73,9 @@ fun LauncherScreen(state: LauncherState, repo: AppRepository) {
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         // Unità di misura: scala con lo schermo, sia in orizzontale sia in verticale
-        val u: Dp = minOf(maxHeight, maxWidth * 0.5f)
-        val side = maxWidth * 0.06f
+        val screenW = maxWidth
+        val u: Dp = minOf(maxHeight, screenW * 0.5f)
+        val side = screenW * 0.06f
         val items = state.visible
         val listState = rememberLazyListState()
 
@@ -100,7 +101,7 @@ fun LauncherScreen(state: LauncherState, repo: AppRepository) {
                 LazyRow(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = side, end = maxWidth * 0.6f),
+                    contentPadding = PaddingValues(start = side, end = screenW * 0.6f),
                     horizontalArrangement = Arrangement.spacedBy(u * 0.035f),
                 ) {
                     itemsIndexed(items, key = { _, app -> app.packageName }) { index, app ->
