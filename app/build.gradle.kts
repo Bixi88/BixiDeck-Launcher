@@ -17,6 +17,10 @@ android {
         versionCode = if (buildNumber > 0) buildNumber else 1
         versionName = "1.0.$buildNumber"
         buildConfigField("int", "BUILD_NUMBER", buildNumber.toString())
+        // Data della build (fuso orario italiano), mostrata in Preferenze > Aggiornamenti e in Informazioni.
+        val buildDate = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Rome"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         // "utente/repo": in CI lo fornisce GitHub da solo (GITHUB_REPOSITORY), serve per cercare gli aggiornamenti.
         val updateRepo = System.getenv("GITHUB_REPOSITORY") ?: ""
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
