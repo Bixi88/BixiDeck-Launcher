@@ -99,6 +99,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -224,9 +227,8 @@ fun LauncherScreen(state: LauncherState) {
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(theme.top, theme.mid, theme.glow)))
-            // Solo i lati (notch in landscape): in verticale usiamo sempre l'altezza intera
-            // dello schermo, così le proporzioni restano identiche con o senza barre di sistema.
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        // Nessun padding laterale: sfondo, aloni, velo dei pannelli e barra in basso
+        // coprono tutta la larghezza (anche sotto il notch), come nell'app di riferimento.
     ) {
         val screenW = maxWidth
         val u: Dp = maxHeight // tutte le misure sono frazioni dell'altezza schermo
@@ -976,6 +978,7 @@ internal fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifi
     val settings = state.tab == LauncherState.TAB_SETTINGS
     val barAlpha by animateFloatAsState(if (settings) 1f else 0f, tween(260), label = "footBar")
     val side = u * 0.083f
+    val hintsAlpha by animateFloatAsState(if (state.panel == DeckPanel.NONE) 1f else 0f, tween(180), label = "hintsAlpha")
 
     Box(modifier.fillMaxWidth().height(u * 0.2f)) {
         // Sfumatura scura (Preferiti / Raccolta)
@@ -1006,6 +1009,7 @@ internal fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifi
             Spacer(Modifier.weight(1f))
             AnimatedContent(
                 targetState = settings,
+                modifier = Modifier.graphicsLayer { alpha = hintsAlpha },
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
                 label = "hints",
             ) { s ->
@@ -1119,13 +1123,18 @@ internal fun DpadGlyph(size: Dp) {
 
 @Composable
 internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
-    val listState = rememberLazyListState()
     val rowStates = remember(state.sections) { state.sections.map { LazyListState() } }
 
-    // Scorrimento verticale: la sezione col fuoco si ancora in alto
-    LaunchedEffect(state.gridRow) {
-        listState.animateScrollToItem(state.gridRow)
-    }
+    // Scorrimento verticale: la sezione col fuoco si ancora sotto la barra delle schede;
+    // l'ultima riga si ferma sopra la barra in basso (niente spazio vuoto in fondo).
+    val density = LocalDensity.current
+    val rowPx = with(density) { (u * 0.532f).toPx() }
+    val topPx = with(density) { (u * 0.1855f).toPx() }
+    val bottomPx = with(density) { (u * 0.139f).toPx() }
+    val viewPx = with(density) { u.toPx() }
+    val maxScrollPx = (topPx + rowPx * state.sections.size + bottomPx - viewPx).coerceAtLeast(0f)
+    val targetScroll = (rowPx * state.gridRow).coerceAtMost(maxScrollPx)
+    val scrollPx by animateFloatAsState(targetScroll, tween(320, easing = FastOutSlowInEasing), label = "gridScroll")
     // Scorrimento orizzontale: solo se il riquadro uscirebbe dallo schermo
     LaunchedEffect(state.gridRow, state.gridCol) {
         val rs = rowStates.getOrNull(state.gridRow) ?: return@LaunchedEffect
@@ -1140,12 +1149,13 @@ internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = u * 0.1855f, bottom = u * 0.7f),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .offset { IntOffset(0, (topPx - scrollPx).roundToInt()) }
         ) {
-            itemsIndexed(state.sections) { row, section ->
+            state.sections.forEachIndexed { row, section ->
                 Column(Modifier.fillMaxWidth().height(u * 0.532f)) {
                     Box(
                         Modifier.height(u * 0.073f).padding(start = u * 0.056f),

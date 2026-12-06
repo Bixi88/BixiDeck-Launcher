@@ -127,6 +127,9 @@ class LauncherState(
     var gridCol by mutableIntStateOf(0)
         private set
 
+    /** Ultima colonna lasciata in ogni riga: salendo/scendendo si torna su quella tile. */
+    private val rowMemory = IntArray(sections.size)
+
     // ---------------------------------------------------------------- pannelli
 
     var panel by mutableStateOf(DeckPanel.NONE)
@@ -417,6 +420,7 @@ class LauncherState(
         selected = 0
         gridRow = 0
         gridCol = 0
+        rowMemory.fill(0)
         sfx(1)
         tick()
     }
@@ -428,6 +432,7 @@ class LauncherState(
         selected = 0
         gridRow = 0
         gridCol = 0
+        rowMemory.fill(0)
     }
 
     /** Tasto Home: chiude i pannelli e torna all'inizio della Raccolta. */
@@ -507,6 +512,7 @@ class LauncherState(
         sections.getOrNull(row)?.let { section ->
             gridRow = row
             gridCol = col.coerceIn(0, section.tiles.size - 1)
+            rowMemory[row] = gridCol
         }
     }
 
@@ -515,12 +521,16 @@ class LauncherState(
         val oldC = gridCol
         if (dy != 0) {
             val next = (gridRow + dy).coerceIn(0, sections.size - 1)
-            gridRow = next
-            gridCol = gridCol.coerceIn(0, sections[next].tiles.size - 1)
+            if (next != gridRow) {
+                rowMemory[gridRow] = gridCol // ricorda dove stavo nella riga che lascio
+                gridRow = next
+                gridCol = rowMemory[next].coerceIn(0, sections[next].tiles.size - 1)
+            }
         }
         if (dx != 0) {
             val row = sections[gridRow]
             gridCol = (gridCol + dx).coerceIn(0, row.tiles.size - 1)
+            rowMemory[gridRow] = gridCol
         }
         if (oldR != gridRow || oldC != gridCol) {
             sfx(5)
