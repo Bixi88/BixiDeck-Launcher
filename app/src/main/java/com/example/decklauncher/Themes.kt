@@ -40,15 +40,3 @@ fun themeIdForTile(kind: TileKind): Int? = when (kind) {
     TileKind.THEME_PORTAL -> 9
     else -> null
 }
-
-class LedColor(val name: String, val color: Color?, val rainbow: Boolean = false)
-
-val LedPalette: List<LedColor> = listOf(
-    LedColor("COLORE DEL TEMA", null),
-    LedColor("CIANO", Color(0xFF22E6FF)),
-    LedColor("MAGENTA", Color(0xFFFF3B7A)),
-    LedColor("ARANCIO", Color(0xFFFF8A1F)),
-    LedColor("VERDE", Color(0xFF3BFF8C)),
-    LedColor("VIOLA", Color(0xFFA070FF)),
-    LedColor("ARCOBALENO", null, rainbow = true),
-)

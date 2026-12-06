@@ -18,12 +18,12 @@ import kotlin.math.abs
 /** Pannello laterale aperto sopra la schermata corrente. */
 enum class DeckPanel {
     NONE, PREFERENCES, SOUNDS, FOLDERS, GAMEPAD, INFO,
-    OPTIONS, APPEARANCE, LED, TOUCH, ANALYZE, PLAYPC, RETRO, ARTWORK,
+    OPTIONS, APPEARANCE, TOUCH, ANALYZE, PLAYPC, RETRO, ARTWORK,
 }
 
 /** Icona disegnata dentro il riquadro della griglia Impostazioni. */
 enum class TileKind {
-    PREFERENCES, APPEARANCE, LED,
+    PREFERENCES, APPEARANCE,
     THEME_HORIZON, THEME_SPADES, THEME_REVERIE, THEME_WHITE,
     THEME_ORION, THEME_TARGET, THEME_AURORA, THEME_MALEVOLOUS, THEME_PORTAL,
     SOUNDS, RETRO_LOADER, FOLDERS, ARTWORK, PLAY_PC, ANALYZE_STORE, TOUCH_TESTER, GAMEPAD_TESTER,
@@ -160,9 +160,8 @@ class LauncherState(
         private set
     var statusBarMode by mutableIntStateOf(repo.getInt(KEY_STATUSBAR, 2))
         private set
-    var navButtons by mutableIntStateOf(repo.getInt(KEY_NAVBUTTONS, 4))
-        private set
-    var orientation by mutableIntStateOf(repo.getInt(KEY_ORIENTATION, 0))
+    // 0 = Xbox, 1 = PlayStation (i vecchi valori salvati vengono ricondotti a queste due scelte)
+    var navButtons by mutableIntStateOf(if (repo.getInt(KEY_NAVBUTTONS, 0) == 1) 1 else 0)
         private set
     var foldersEnabled by mutableStateOf(repo.getBool(KEY_FOLDERS, false))
         private set
@@ -179,7 +178,7 @@ class LauncherState(
     var randomMusic by mutableStateOf(repo.getBool(KEY_RANDOM_MUSIC, false))
         private set
 
-    // ---------------------------------------------------------------- aspetto, tema, LED
+    // ---------------------------------------------------------------- aspetto, tema
 
     var themeId by mutableIntStateOf(repo.getInt(KEY_THEME, 0))
         private set
@@ -197,21 +196,6 @@ class LauncherState(
         private set
     @set:JvmName("assignBatteryPct")
     var batteryPct by mutableStateOf(repo.getBool(KEY_BATT_PCT, false))
-        private set
-    @set:JvmName("assignLedOn")
-    var ledOn by mutableStateOf(repo.getBool(KEY_LED_ON, false))
-        private set
-    @set:JvmName("assignLedColor")
-    var ledColor by mutableIntStateOf(repo.getInt(KEY_LED_COLOR, 0))
-        private set
-    @set:JvmName("assignLedBright")
-    var ledBright by mutableFloatStateOf(repo.getFloat(KEY_LED_BRIGHT, 0.8f))
-        private set
-    @set:JvmName("assignLedThick")
-    var ledThick by mutableFloatStateOf(repo.getFloat(KEY_LED_THICK, 0.4f))
-        private set
-    @set:JvmName("assignLedPulse")
-    var ledPulse by mutableStateOf(repo.getBool(KEY_LED_PULSE, false))
         private set
 
     // ---------------------------------------------------------------- effetti sonori
@@ -472,13 +456,14 @@ class LauncherState(
         current?.let { launch(it) }
     }
 
-    fun launchRandom() {
+    /** Y / triangolo: aggiunge o toglie dai preferiti l'app selezionata. */
+    fun toggleFavoriteCurrent() {
         if (tab == TAB_SETTINGS) return
-        val list = visible
-        if (list.isEmpty()) return
-        val i = list.indices.random()
-        selected = i
-        launch(list[i])
+        val e = current ?: return
+        val wasFav = e.id in favorites
+        toggleFavoriteId(e.id)
+        sfx(6)
+        toast = if (wasFav) "RIMOSSO DAI PREFERITI" else "AGGIUNTO AI PREFERITI"
     }
 
     fun toggleFavoriteId(id: String) {
@@ -553,7 +538,6 @@ class LauncherState(
         when (tile.kind) {
             TileKind.PREFERENCES -> openPanel(DeckPanel.PREFERENCES)
             TileKind.APPEARANCE -> openPanel(DeckPanel.APPEARANCE)
-            TileKind.LED -> openPanel(DeckPanel.LED)
             TileKind.SOUNDS -> openPanel(DeckPanel.SOUNDS)
             TileKind.FOLDERS -> openPanel(DeckPanel.FOLDERS)
             TileKind.RETRO_LOADER -> openPanel(DeckPanel.RETRO)
@@ -575,7 +559,7 @@ class LauncherState(
         folderFocus = 0
         listFocus = 0
         editing = false
-        if (p == DeckPanel.PREFERENCES && dex) prefFocus = 2
+        if (p == DeckPanel.PREFERENCES && dex) prefFocus = 3
         if (p == DeckPanel.ANALYZE) refreshAnalysis()
         sfx(2)
     }
@@ -620,11 +604,6 @@ class LauncherState(
     fun setShowTitle(v: Boolean) { showTitle = v; repo.setBool(KEY_SHOW_TITLE, v) }
     fun setClock24(v: Boolean) { clock24 = v; repo.setBool(KEY_CLOCK24, v) }
     fun setBatteryPct(v: Boolean) { batteryPct = v; repo.setBool(KEY_BATT_PCT, v) }
-    fun setLedOn(v: Boolean) { ledOn = v; repo.setBool(KEY_LED_ON, v) }
-    fun setLedColor(v: Int) { ledColor = v; repo.setInt(KEY_LED_COLOR, v) }
-    fun setLedBright(v: Float) { ledBright = v; repo.setFloat(KEY_LED_BRIGHT, v) }
-    fun setLedThick(v: Float) { ledThick = v; repo.setFloat(KEY_LED_THICK, v) }
-    fun setLedPulse(v: Boolean) { ledPulse = v; repo.setBool(KEY_LED_PULSE, v) }
 
     // ---------------------------------------------------------------- aggiornamenti
 
@@ -698,24 +677,22 @@ class LauncherState(
     fun activatePref() {
         sfx(6)
         when (prefFocus) {
-            0 -> applyFullscreen(!fullscreen)
-            1 -> applyVibration(!vibration)
-            2 -> applyDex(!dex)
-            3 -> host.requestDefaultLauncher()
-            in 4..6 -> setStatusBar(prefFocus - 4)
-            in 7..11 -> applyNavButtons(prefFocus - 7)
-            in 12..14 -> applyOrientation(prefFocus - 12)
-            15 -> resetPrefs()
-            16 -> updateAction()
+            0 -> updateAction()
+            1 -> applyFullscreen(!fullscreen)
+            2 -> applyVibration(!vibration)
+            3 -> applyDex(!dex)
+            4 -> host.requestDefaultLauncher()
+            in 5..7 -> setStatusBar(prefFocus - 5)
+            in 8..9 -> applyNavButtons(prefFocus - 8)
+            10 -> resetPrefs()
         }
     }
 
     /** Sinistra/destra: cambia la scelta del gruppo su cui è il fuoco. */
     fun adjustPref(delta: Int) {
         when (prefFocus) {
-            in 4..6 -> setStatusBar((statusBarMode + delta).coerceIn(0, 2))
-            in 7..11 -> applyNavButtons((navButtons + delta).coerceIn(0, 4))
-            in 12..14 -> applyOrientation((orientation + delta).coerceIn(0, 2))
+            in 5..7 -> setStatusBar((statusBarMode + delta).coerceIn(0, 2))
+            in 8..9 -> applyNavButtons((navButtons + delta).coerceIn(0, 1))
         }
     }
 
@@ -729,15 +706,13 @@ class LauncherState(
     fun applyDex(v: Boolean) { dex = v; repo.setBool(KEY_DEX, v); host.applyPrefs() }
     fun setStatusBar(v: Int) { statusBarMode = v; repo.setInt(KEY_STATUSBAR, v); host.applyPrefs() }
     fun applyNavButtons(v: Int) { navButtons = v; repo.setInt(KEY_NAVBUTTONS, v) }
-    fun applyOrientation(v: Int) { orientation = v; repo.setInt(KEY_ORIENTATION, v); host.applyPrefs() }
 
     fun resetPrefs() {
         applyFullscreen(true)
         applyVibration(true)
         applyDex(false)
         setStatusBar(2)
-        applyNavButtons(4)
-        applyOrientation(0)
+        applyNavButtons(0)
         toast = "PREDEFINITI RIPRISTINATI"
     }
 
@@ -1017,7 +992,6 @@ class LauncherState(
     fun panelRows(p: DeckPanel): List<PRow> = when (p) {
         DeckPanel.OPTIONS -> optionRows()
         DeckPanel.APPEARANCE -> appearanceRows()
-        DeckPanel.LED -> ledRows()
         DeckPanel.ANALYZE -> analyzeRows()
         DeckPanel.PLAYPC -> playPcRows()
         DeckPanel.RETRO -> retroRows()
@@ -1056,8 +1030,6 @@ class LauncherState(
     }
 
     private fun appearanceRows(): List<PRow> = buildList {
-        add(PRow.Header("TEMA"))
-        DeckThemes.forEach { t -> add(PRow.Choice(t.name, themeId == t.id, t.accent) { applyTheme(t.id) }) }
         add(PRow.Header("DIMENSIONE DELLE CARTE"))
         add(PRow.Choice("PICCOLE", cardSize == 0) { setCardSize(0) })
         add(PRow.Choice("NORMALI", cardSize == 1) { setCardSize(1) })
@@ -1067,18 +1039,6 @@ class LauncherState(
         add(PRow.Check("MOSTRA IL TITOLO DEL GIOCO", showTitle) { setShowTitle(!showTitle) })
         add(PRow.Check("OROLOGIO A 24 ORE", clock24) { setClock24(!clock24) })
         add(PRow.Check("PERCENTUALE DELLA BATTERIA", batteryPct) { setBatteryPct(!batteryPct) })
-    }
-
-    private fun ledRows(): List<PRow> = buildList {
-        add(PRow.Check("LED BORDO SCHERMO ATTIVI", ledOn) { setLedOn(!ledOn) })
-        add(PRow.Header("COLORE"))
-        LedPalette.forEachIndexed { i, c ->
-            add(PRow.Choice(c.name, ledColor == i, c.color) { setLedColor(i) })
-        }
-        add(PRow.Header("REGOLAZIONI"))
-        add(PRow.Slider("LUMINOSITÀ", ledBright) { setLedBright(it) })
-        add(PRow.Slider("SPESSORE", ledThick) { setLedThick(it) })
-        add(PRow.Check("PULSAZIONE", ledPulse) { setLedPulse(!ledPulse) })
     }
 
     private fun analyzeRows(): List<PRow> = buildList {
@@ -1257,7 +1217,7 @@ class LauncherState(
                 }
                 return true
             }
-            DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.LED, DeckPanel.ANALYZE,
+            DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.ANALYZE,
             DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK -> {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> moveList(-1)
@@ -1315,7 +1275,7 @@ class LauncherState(
             KeyEvent.KEYCODE_DPAD_DOWN -> if (tab == TAB_SETTINGS) moveGrid(0, 1)
             KeyEvent.KEYCODE_BUTTON_X -> if (tab != TAB_SETTINGS) openOptions()
             KeyEvent.KEYCODE_BUTTON_START -> if (tab != TAB_SETTINGS) openOptions()
-            KeyEvent.KEYCODE_BUTTON_Y -> if (tab != TAB_SETTINGS) launchRandom()
+            KeyEvent.KEYCODE_BUTTON_Y -> if (tab != TAB_SETTINGS) toggleFavoriteCurrent()
             else -> return false
         }
         return true
@@ -1354,7 +1314,6 @@ class LauncherState(
             listOf(
                 SettingsTile("Preferenze", TileKind.PREFERENCES, 0xFF2BE07A),
                 SettingsTile("Aspetto", TileKind.APPEARANCE, 0xFFFF5A3C),
-                SettingsTile("LED bordo schermo", TileKind.LED, 0xFF090A10),
                 SettingsTile("Tema - Horizon", TileKind.THEME_HORIZON, 0xFFFF7A48),
                 SettingsTile("Tema - Spades", TileKind.THEME_SPADES, 0xFF7B3BFF),
                 SettingsTile("Tema - Reverie", TileKind.THEME_REVERIE, 0xFF1F7BFF),
@@ -1387,7 +1346,7 @@ class LauncherState(
 
     companion object {
         const val TAB_SETTINGS = 2
-        const val PREF_ROWS = 17
+        const val PREF_ROWS = 11
         const val UPD_IDLE = 0
         const val UPD_CHECKING = 1
         const val UPD_AVAILABLE = 2
@@ -1402,7 +1361,6 @@ class LauncherState(
         const val KEY_DEX = "p_dex"
         const val KEY_STATUSBAR = "p_statusbar"
         const val KEY_NAVBUTTONS = "p_navbuttons"
-        const val KEY_ORIENTATION = "p_orientation"
         const val KEY_FOLDERS = "p_folders"
         const val KEY_FOLDER_ALL = "p_folder_all"
         const val KEY_FOLDER_FAV = "p_folder_fav"
@@ -1416,10 +1374,5 @@ class LauncherState(
         const val KEY_SHOW_TITLE = "p_show_title"
         const val KEY_CLOCK24 = "p_clock24"
         const val KEY_BATT_PCT = "p_batt_pct"
-        const val KEY_LED_ON = "p_led_on"
-        const val KEY_LED_COLOR = "p_led_color"
-        const val KEY_LED_BRIGHT = "p_led_bright"
-        const val KEY_LED_THICK = "p_led_thick"
-        const val KEY_LED_PULSE = "p_led_pulse"
     }
 }

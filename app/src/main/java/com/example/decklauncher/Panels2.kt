@@ -396,47 +396,6 @@ internal fun RowIconGlyph(icon: RowIcon) {
     }
 }
 
-// ---------------------------------------------------------------- LED bordo schermo
-
-@Composable
-internal fun LedBorder(state: LauncherState, u: Dp, theme: DeckTheme) {
-    val pal = LedPalette[state.ledColor.coerceIn(0, LedPalette.lastIndex)]
-    val inf = rememberInfiniteTransition(label = "led")
-    val hue by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(7000, easing = LinearEasing), RepeatMode.Restart),
-        label = "hue",
-    )
-    val pulse by inf.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse",
-    )
-    Canvas(Modifier.fillMaxSize()) {
-        val a = state.ledBright.coerceIn(0.1f, 1f) * (if (state.ledPulse) pulse else 1f)
-        val t = size.minDimension * (0.005f + 0.02f * state.ledThick)
-        val base = pal.color ?: theme.accent
-        val brush: Brush? = if (pal.rainbow) {
-            Brush.sweepGradient(
-                (0..6).map { k -> Color.hsv((hue + k * 60f) % 360f, 1f, 1f) },
-                Offset(size.width / 2f, size.height / 2f),
-            )
-        } else null
-        for (i in 0..5) {
-            val f = i / 5f
-            val w = t * (1f + f * 5f)
-            val alpha = a * (1f - f) * (1f - f) * 0.85f
-            if (brush != null) {
-                drawRect(brush, Offset.Zero, size, alpha, Stroke(w))
-            } else {
-                drawRect(base.copy(alpha = alpha), Offset.Zero, size, 1f, Stroke(w))
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- tester touchscreen
 
 @Composable

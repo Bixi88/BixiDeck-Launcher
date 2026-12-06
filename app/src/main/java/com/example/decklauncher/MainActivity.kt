@@ -117,12 +117,11 @@ class MainActivity : ComponentActivity(), DeckHost {
 
     override fun applyPrefs() {
         val dex = repo.getBool(LauncherState.KEY_DEX, false)
+        // Orientamento fisso: sempre landscape (salvo modalità DeX)
         requestedOrientation = if (dex) {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        } else when (repo.getInt(LauncherState.KEY_ORIENTATION, 0)) {
-            1 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         applySystemBars()
     }

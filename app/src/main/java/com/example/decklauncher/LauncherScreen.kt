@@ -161,23 +161,23 @@ internal val PixelFamily = FontFamily(Font(R.font.zpix, FontWeight.Normal))
 
 // ---------------------------------------------------------------- root
 
-internal val LocalNavScheme = compositionLocalOf { 4 }
+internal val LocalNavScheme = compositionLocalOf { 0 }
 
-/** Etichetta di un tasto frontale (A/B/X/Y) secondo lo schema scelto in Preferenze. */
-internal fun faceLabel(scheme: Int, key: String): String = when (scheme) {
-    1 -> when (key) {
-        "A" -> "X"
-        "B" -> "○"
-        "X" -> "□"
-        "Y" -> "△"
-        else -> key
-    }
-    2 -> "#$key"
-    else -> key
-}
+/** Etichetta di un tasto frontale (A/B/X/Y): 0 = Xbox, 1 = PlayStation. */
+internal fun faceLabel(scheme: Int, key: String): String =
+    if (scheme == 1) {
+        when (key) {
+            "A" -> "X"
+            "B" -> "○"
+            "X" -> "□"
+            "Y" -> "△"
+            else -> key
+        }
+    } else key
 
+/** Etichetta di spalla/grilletto: Xbox = LB/LT/RB/RT, PlayStation = L1/L2/R1/R2. */
 internal fun shoulderLabel(scheme: Int, key: String): String =
-    if (scheme == 3) {
+    if (scheme == 1) key else {
         when (key) {
             "L1" -> "LB"
             "R1" -> "RB"
@@ -185,7 +185,7 @@ internal fun shoulderLabel(scheme: Int, key: String): String =
             "R2" -> "RT"
             else -> key
         }
-    } else key
+    }
 
 @Composable
 fun LauncherScreen(state: LauncherState) {
@@ -286,7 +286,6 @@ fun LauncherScreen(state: LauncherState) {
                 else CollectionBody(state, u, screenW, tab)
             }
 
-            if (state.ledOn) LedBorder(state, u, theme)
             if (state.statusBarMode == 2) StatusBar(u, state.clock24, state.batteryPct)
             TabPill(state, u, Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f))
             BaseFooter(state, u, Modifier.align(Alignment.BottomCenter))
@@ -672,6 +671,22 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
     Box(
         Modifier
             .fillMaxSize()
+            .pointerInput(geo) {
+                // Scorrimento touch: trascinando a sinistra/destra la selezione avanza/torna indietro
+                var acc = 0f
+                val step = geo.wn * 0.55f
+                detectHorizontalDragGestures(
+                    onDragStart = { acc = 0f },
+                    onDragEnd = { acc = 0f },
+                    onDragCancel = { acc = 0f },
+                ) { change, dx ->
+                    change.consume()
+                    if (state.tab != tab) return@detectHorizontalDragGestures
+                    acc += dx
+                    while (acc <= -step) { state.move(1); acc += step }
+                    while (acc >= step) { state.move(-1); acc -= step }
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { off ->
@@ -705,7 +720,7 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
                     geo = geo,
                     repo = state.repo,
                     coverTick = state.coverTick,
-                    favorite = e.id in state.favorites,
+                    favorite = tab != 0 && e.id in state.favorites,
                     reflections = state.reflections,
                     u = u,
                 )
@@ -713,7 +728,7 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
         }
         if (items.isEmpty()) {
             Px(
-                if (tab == 0) "NESSUN PREFERITO\nTIENI PREMUTA UNA CARTA\nO USA X > PREFERITI" else "NESSUNA APP",
+                if (tab == 0) "NESSUN PREFERITO\nTIENI PREMUTA UNA CARTA\nO PREMI Y IN RACCOLTA" else "NESSUNA APP",
                 sp(u * 0.04f),
                 TextDim,
                 maxLines = 3,
@@ -1033,7 +1048,7 @@ internal fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifi
                         Spacer(Modifier.width(u * 0.03f))
                         HintPill("X", "OPZIONI", u) { state.openOptions() }
                         Spacer(Modifier.width(u * 0.019f))
-                        HintPill("Y", "RIPRODUCI CASUALE", u) { state.launchRandom() }
+                        HintPill("Y", "PREFERITI", u) { state.toggleFavoriteCurrent() }
                         Spacer(Modifier.width(u * 0.019f))
                         HintPill("A", "GIOCA", u) { state.launchSelected() }
                     }
@@ -1205,7 +1220,7 @@ internal fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
                         modifier = Modifier.height(u * 0.431f),
                         contentPadding = PaddingValues(
                             start = u * 0.08f,
-                            end = screenW * 0.25f,
+                            end = u * 0.08f,
                             top = u * 0.055f,
                             bottom = u * 0.041f,
                         ),
@@ -1269,7 +1284,7 @@ internal fun RowScrollBar(rs: LazyListState, cols: Int, u: Dp, screenW: Dp) {
         derivedStateOf {
             val first = rs.layoutInfo.visibleItemsInfo.firstOrNull()
             val idx = if (first == null) 0f else first.index + (-first.offset).toFloat() / first.size.coerceAtLeast(1)
-            (idx / (cols - 4).coerceAtLeast(1)).coerceIn(0f, 1f)
+            if (!rs.canScrollForward) 1f else (idx / (cols - 4).coerceAtLeast(1)).coerceIn(0f, 0.98f)
         }
     }
     Box(Modifier.fillMaxWidth().height(u * 0.009f)) {
@@ -1346,10 +1361,7 @@ internal fun tileGradient(tile: SettingsTile): Brush {
         val t = DeckThemes[id]
         return Brush.verticalGradient(listOf(t.glowA, t.mid, t.top))
     }
-    return when (tile.kind) {
-        TileKind.LED -> Brush.verticalGradient(listOf(Color(0xFF0B0C12), Color(0xFF0B0C12)))
-        else -> Brush.verticalGradient(listOf(Color(tile.color), Color(tile.color).copy(alpha = 0.82f)))
-    }
+    return Brush.verticalGradient(listOf(Color(tile.color), Color(tile.color).copy(alpha = 0.82f)))
 }
 
 @Composable
@@ -1375,17 +1387,6 @@ internal fun TileGlyph(kind: TileKind, modifier: Modifier) {
                 drawRoundRect(tint, Offset(cell + gap, 0f), Size(cell, cell), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
                 drawRoundRect(tint, Offset(0f, cell + gap), Size(cell, cell), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
                 drawRoundRect(tint, Offset(cell + gap, cell + gap), Size(cell, cell), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
-            }
-            TileKind.LED -> {
-                drawRoundRect(
-                    Color(0xFF3C4258),
-                    Offset(w * 0.05f, h * 0.18f),
-                    Size(w * 0.9f, h * 0.64f),
-                    androidx.compose.ui.geometry.CornerRadius(w * 0.1f),
-                    style = Stroke(w * 0.08f),
-                )
-                drawRect(Color(0xFF22E6FF), Offset(w * 0.02f, h * 0.28f), Size(w * 0.05f, h * 0.2f))
-                drawRect(Color(0xFFFF3B7A), Offset(w * 0.93f, h * 0.52f), Size(w * 0.05f, h * 0.2f))
             }
             TileKind.SOUNDS -> {
                 val body = Path().apply {
@@ -1546,7 +1547,7 @@ internal fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
                 DeckPanel.GAMEPAD -> GamepadPanel(state, u, pw)
                 DeckPanel.INFO -> InfoPanel(state, u, pw)
                 DeckPanel.TOUCH -> TouchPanel(state, u, pw)
-                DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.LED, DeckPanel.ANALYZE,
+                DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.ANALYZE,
                 DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK -> ListPanel(state, shown, u, pw)
                 DeckPanel.NONE -> Unit
             }
@@ -1626,21 +1627,50 @@ internal fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
                     .pointerInput(index) { detectTapGestures { state.tapPref(index) } }
             }
 
-            SectionHeader("GENERALE", u)
+            SectionHeader("AGGIORNAMENTI", u)
             PrefRow(0, state.prefFocus, mark(0), u) {
+                val label = when (state.updStatus) {
+                    LauncherState.UPD_CHECKING -> "CONTROLLO IN CORSO..."
+                    LauncherState.UPD_AVAILABLE -> "SCARICA E INSTALLA BUILD ${state.updInfo?.build ?: ""}"
+                    LauncherState.UPD_DOWNLOADING -> "SCARICAMENTO ${(state.updProgress * 100).toInt()}%"
+                    else -> "CERCA AGGIORNAMENTI"
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(u * 0.006f))
+                        .background(Color(0xFF1B2160))
+                        .border(1.dp, Color(0xFF33428F), RoundedCornerShape(u * 0.006f))
+                        .padding(horizontal = u * 0.02f, vertical = u * 0.012f),
+                ) { Px(label, sp(u * 0.02f), TextMain) }
+            }
+            val ver = "BUILD ${BuildConfig.BUILD_NUMBER} DEL ${BuildConfig.BUILD_DATE}"
+            Note(
+                when (state.updStatus) {
+                    LauncherState.UPD_LATEST -> "SEI ALL'ULTIMA VERSIONE ($ver)."
+                    LauncherState.UPD_ERROR -> "CONTROLLO NON RIUSCITO: VERIFICA LA CONNESSIONE A INTERNET."
+                    LauncherState.UPD_AVAILABLE -> "VERSIONE INSTALLATA: $ver. ANDROID TI CHIEDERÀ DI CONFERMARE L'INSTALLAZIONE."
+                    else -> "VERSIONE INSTALLATA: $ver."
+                },
+                u,
+                pw * 0.82f,
+            )
+
+            Spacer(Modifier.height(u * 0.018f))
+            SectionHeader("GENERALE", u)
+            PrefRow(1, state.prefFocus, mark(1), u) {
                 CheckRow(state.fullscreen, "MODALITÀ SCHERMO INTERO", u)
             }
-            PrefRow(1, state.prefFocus, mark(1), u) {
+            PrefRow(2, state.prefFocus, mark(2), u) {
                 CheckRow(state.vibration, "VIBRAZIONE", u)
             }
-            PrefRow(2, state.prefFocus, mark(2), u) {
+            PrefRow(3, state.prefFocus, mark(3), u) {
                 CheckRow(
                     state.dex,
                     "COMPATIBILITÀ SAMSUNG DEX\n(DISABILITA LA FUNZIONE DI AVVIO PREDEFINITA)",
                     u,
                 )
             }
-            PrefRow(3, state.prefFocus, mark(3), u) {
+            PrefRow(4, state.prefFocus, mark(4), u) {
                 Box(
                     Modifier
                         .width(pw * 0.36f)
@@ -1661,42 +1691,21 @@ internal fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
 
             Spacer(Modifier.height(u * 0.018f))
             SectionHeader("BARRA DI STATO DI SISTEMA", u)
-            PrefRow(4, state.prefFocus, mark(4), u) { RadioRow(state.statusBarMode == 0, "NESSUNO", u) }
-            PrefRow(5, state.prefFocus, mark(5), u) { RadioRow(state.statusBarMode == 1, "NATIVO", u) }
-            PrefRow(6, state.prefFocus, mark(6), u) { RadioRow(state.statusBarMode == 2, "PERSONALIZZATO", u) }
+            PrefRow(5, state.prefFocus, mark(5), u) { RadioRow(state.statusBarMode == 0, "NESSUNO", u) }
+            PrefRow(6, state.prefFocus, mark(6), u) { RadioRow(state.statusBarMode == 1, "NATIVO", u) }
+            PrefRow(7, state.prefFocus, mark(7), u) { RadioRow(state.statusBarMode == 2, "PERSONALIZZATO", u) }
 
             Spacer(Modifier.height(u * 0.018f))
             SectionHeader("PULSANTI DI NAVIGAZIONE", u)
-            PrefRow(7, state.prefFocus, mark(7), u) {
+            PrefRow(8, state.prefFocus, mark(8), u) {
                 NavGlyphRow(listOf("X", "Y", "A", "B"), state.navButtons == 0, u)
             }
-            PrefRow(8, state.prefFocus, mark(8), u) {
-                NavGlyphRow(listOf("□", "△", "X", "○"), state.navButtons == 1, u)
-            }
             PrefRow(9, state.prefFocus, mark(9), u) {
-                NavGlyphRow(listOf("●", "●", "●", "●"), state.navButtons == 2, u)
-            }
-            PrefRow(10, state.prefFocus, mark(10), u) {
-                RadioRow(state.navButtons == 3, "LB, LT, RB, RT", u)
-            }
-            PrefRow(11, state.prefFocus, mark(11), u) {
-                RadioRow(state.navButtons == 4, "L1, L2, R1, R2", u)
-            }
-
-            Spacer(Modifier.height(u * 0.018f))
-            SectionHeader("ORIENTAMENTO", u)
-            PrefRow(12, state.prefFocus, mark(12), u) {
-                RadioRow(state.orientation == 0, "LANDSCAPE PREDEFINITO", u)
-            }
-            PrefRow(13, state.prefFocus, mark(13), u) {
-                RadioRow(state.orientation == 1, "LANDSCAPE INVERSO", u)
-            }
-            PrefRow(14, state.prefFocus, mark(14), u) {
-                RadioRow(state.orientation == 2, "RILEVAMENTO AUTOMATICO LANDSCAPE", u)
+                NavGlyphRow(listOf("□", "△", "X", "○"), state.navButtons == 1, u)
             }
 
             Spacer(Modifier.height(u * 0.02f))
-            PrefRow(15, state.prefFocus, mark(15), u) {
+            PrefRow(10, state.prefFocus, mark(10), u) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(u * 0.006f))
@@ -1705,34 +1714,6 @@ internal fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
                         .padding(horizontal = u * 0.02f, vertical = u * 0.012f),
                 ) { Px("REIMPOSTA PREDEFINITI", sp(u * 0.02f), TextMain) }
             }
-
-            Spacer(Modifier.height(u * 0.018f))
-            SectionHeader("AGGIORNAMENTI", u)
-            PrefRow(16, state.prefFocus, mark(16), u) {
-                val label = when (state.updStatus) {
-                    LauncherState.UPD_CHECKING -> "CONTROLLO IN CORSO..."
-                    LauncherState.UPD_AVAILABLE -> "SCARICA E INSTALLA BUILD ${state.updInfo?.build ?: ""}"
-                    LauncherState.UPD_DOWNLOADING -> "SCARICAMENTO ${(state.updProgress * 100).toInt()}%"
-                    else -> "CERCA AGGIORNAMENTI"
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(u * 0.006f))
-                        .background(Color(0xFF1B2160))
-                        .border(1.dp, Color(0xFF33428F), RoundedCornerShape(u * 0.006f))
-                        .padding(horizontal = u * 0.02f, vertical = u * 0.012f),
-                ) { Px(label, sp(u * 0.02f), TextMain) }
-            }
-            Note(
-                when (state.updStatus) {
-                    LauncherState.UPD_LATEST -> "SEI ALL'ULTIMA VERSIONE (BUILD ${BuildConfig.BUILD_NUMBER})."
-                    LauncherState.UPD_ERROR -> "CONTROLLO NON RIUSCITO: VERIFICA LA CONNESSIONE A INTERNET."
-                    LauncherState.UPD_AVAILABLE -> "VERSIONE INSTALLATA: BUILD ${BuildConfig.BUILD_NUMBER}. ANDROID TI CHIEDERÀ DI CONFERMARE L'INSTALLAZIONE."
-                    else -> "VERSIONE INSTALLATA: BUILD ${BuildConfig.BUILD_NUMBER}."
-                },
-                u,
-                pw * 0.82f,
-            )
         }
         PanelFooter(state, ru, pw) { NavHints(ru) }
     }
@@ -1972,7 +1953,13 @@ internal fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
             }
         }
         PanelFooter(state, ru, pw) {
-            Px("L1 R1 CAMPIONE   X IMPORTA   Y ELIMINA", sp(ru * 0.022f), TextDim, letterSpacing = 0.5.sp)
+            val sc = LocalNavScheme.current
+            Px(
+                "${shoulderLabel(sc, "L1")} ${shoulderLabel(sc, "R1")} CAMPIONE   ${faceLabel(sc, "X")} IMPORTA   ${faceLabel(sc, "Y")} ELIMINA",
+                sp(ru * 0.022f),
+                TextDim,
+                letterSpacing = 0.5.sp,
+            )
             Spacer(Modifier.width(ru * 0.03f))
             NavHints(ru)
         }
@@ -2493,15 +2480,21 @@ internal fun InfoPanel(state: LauncherState, ru: Dp, pw: Dp) {
         Column(Modifier.weight(1f).padding(start = pw * 0.06f, top = u * 0.06f)) {
             Px("GAMEDECK", sp(u * 0.04f), TextMain, bold = true)
             Spacer(Modifier.height(u * 0.02f))
-            InfoLine("VERSIONE", "0.2.0", u)
-            InfoLine("NAVIGAZIONE", "GAMEPAD (L1/R1, D-PAD, A/B/X/Y)", u)
-            InfoLine("PERMESSI", "SOLO VIBRAZIONE", u)
-            InfoLine("RETE", "NESSUNA", u)
+            val sc = LocalNavScheme.current
+            InfoLine("VERSIONE", BuildConfig.VERSION_NAME, u)
+            InfoLine("BUILD", "${BuildConfig.BUILD_NUMBER} DEL ${BuildConfig.BUILD_DATE}", u)
+            InfoLine(
+                "NAVIGAZIONE",
+                "GAMEPAD (${shoulderLabel(sc, "L1")}/${shoulderLabel(sc, "R1")}, D-PAD, ${faceLabel(sc, "A")}/${faceLabel(sc, "B")}/${faceLabel(sc, "X")}/${faceLabel(sc, "Y")})",
+                u,
+            )
+            InfoLine("PERMESSI", "VIBRAZIONE, INTERNET, INSTALLAZIONE APP", u)
+            InfoLine("RETE", "SOLO CONTROLLO AGGIORNAMENTI", u)
             InfoLine("PREFERITI E IMPOSTAZIONI", "SOLO IN LOCALE", u)
             InfoLine("FILE E CARTELLE", "SELETTORE DI SISTEMA", u)
             Spacer(Modifier.height(u * 0.02f))
             Px(
-                "L'APP DISEGNA LA PROPRIA BARRA DI STATO E NON ACCEDE A INTERNET.",
+                "L'APP DISEGNA LA PROPRIA BARRA DI STATO. USA INTERNET SOLO PER GLI AGGIORNAMENTI.",
                 sp(u * 0.016f),
                 TextSoft,
                 maxLines = 3,
