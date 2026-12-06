@@ -57,6 +57,8 @@ interface DeckHost {
     fun vibrate()
     fun runBg(work: () -> Unit)
     fun post(block: () -> Unit)
+    fun cacheDirPath(): String
+    fun installApk(path: String)
 }
 
 enum class RowIcon { NONE, PLAY, PLUS, PRESENT, SORT, STAR, HIDE, TRASH, STORE, INFO, PREFS, FOLDER, IMAGE, RESET, EDIT }
@@ -624,6 +626,68 @@ class LauncherState(
     fun setLedThick(v: Float) { ledThick = v; repo.setFloat(KEY_LED_THICK, v) }
     fun setLedPulse(v: Boolean) { ledPulse = v; repo.setBool(KEY_LED_PULSE, v) }
 
+    // ---------------------------------------------------------------- aggiornamenti
+
+    var updStatus by mutableIntStateOf(UPD_IDLE)
+        private set
+    var updInfo by mutableStateOf<Updater.Info?>(null)
+        private set
+    var updProgress by mutableFloatStateOf(0f)
+        private set
+
+    /** Cerca una release più recente. [silent] = controllo automatico all'avvio (niente messaggi se non c'è nulla). */
+    fun checkForUpdates(silent: Boolean) {
+        if (updStatus == UPD_CHECKING || updStatus == UPD_DOWNLOADING) return
+        updStatus = UPD_CHECKING
+        host.runBg {
+            val result = try { Updater.fetchLatest(BuildConfig.UPDATE_REPO) } catch (e: Exception) { null }
+            host.post {
+                if (result == null) {
+                    updStatus = UPD_ERROR
+                    if (!silent) toast = "CONTROLLO AGGIORNAMENTI NON RIUSCITO"
+                } else if (result.build > BuildConfig.BUILD_NUMBER) {
+                    updInfo = result
+                    updStatus = UPD_AVAILABLE
+                    toast = "AGGIORNAMENTO DISPONIBILE: BUILD ${result.build}"
+                } else {
+                    updInfo = result
+                    updStatus = UPD_LATEST
+                    if (!silent) toast = "SEI GIÀ ALL'ULTIMA VERSIONE"
+                }
+            }
+        }
+    }
+
+    /** Scarica l'APK e avvia l'installazione di sistema (sopra la versione attuale, senza disinstallare). */
+    fun startUpdate() {
+        val info = updInfo ?: return
+        if (updStatus == UPD_DOWNLOADING) return
+        updStatus = UPD_DOWNLOADING
+        updProgress = 0f
+        host.runBg {
+            try {
+                val file = Updater.download(java.io.File(host.cacheDirPath()), info) { p -> host.post { updProgress = p } }
+                host.post {
+                    updStatus = UPD_AVAILABLE
+                    host.installApk(file.absolutePath)
+                }
+            } catch (e: Exception) {
+                host.post {
+                    updStatus = UPD_AVAILABLE
+                    toast = "DOWNLOAD NON RIUSCITO"
+                }
+            }
+        }
+    }
+
+    fun updateAction() {
+        when (updStatus) {
+            UPD_AVAILABLE -> startUpdate()
+            UPD_CHECKING, UPD_DOWNLOADING -> Unit
+            else -> checkForUpdates(false)
+        }
+    }
+
     // ---------------------------------------------------------------- preferenze: azioni
 
     fun movePref(delta: Int) {
@@ -642,6 +706,7 @@ class LauncherState(
             in 7..11 -> applyNavButtons(prefFocus - 7)
             in 12..14 -> applyOrientation(prefFocus - 12)
             15 -> resetPrefs()
+            16 -> updateAction()
         }
     }
 
@@ -1322,7 +1387,13 @@ class LauncherState(
 
     companion object {
         const val TAB_SETTINGS = 2
-        const val PREF_ROWS = 16
+        const val PREF_ROWS = 17
+        const val UPD_IDLE = 0
+        const val UPD_CHECKING = 1
+        const val UPD_AVAILABLE = 2
+        const val UPD_LATEST = 3
+        const val UPD_DOWNLOADING = 4
+        const val UPD_ERROR = 5
         const val FOLDER_ROWS = 5
         const val SOUND_ROWS = 9
 

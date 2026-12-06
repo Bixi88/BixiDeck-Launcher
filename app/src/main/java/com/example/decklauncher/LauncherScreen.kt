@@ -223,6 +223,12 @@ fun LauncherScreen(state: LauncherState) {
         delay(500)
         state.sound.play(0)
     }
+
+    // Controllo automatico degli aggiornamenti all'avvio (silenzioso se non c'è nulla di nuovo)
+    LaunchedEffect(Unit) {
+        delay(3000)
+        state.checkForUpdates(true)
+    }
     var lastToast by remember { mutableStateOf("") }
     state.toast?.let { lastToast = it }
 
@@ -1699,6 +1705,34 @@ internal fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
                         .padding(horizontal = u * 0.02f, vertical = u * 0.012f),
                 ) { Px("REIMPOSTA PREDEFINITI", sp(u * 0.02f), TextMain) }
             }
+
+            Spacer(Modifier.height(u * 0.018f))
+            SectionHeader("AGGIORNAMENTI", u)
+            PrefRow(16, state.prefFocus, mark(16), u) {
+                val label = when (state.updStatus) {
+                    LauncherState.UPD_CHECKING -> "CONTROLLO IN CORSO..."
+                    LauncherState.UPD_AVAILABLE -> "SCARICA E INSTALLA BUILD ${state.updInfo?.build ?: ""}"
+                    LauncherState.UPD_DOWNLOADING -> "SCARICAMENTO ${(state.updProgress * 100).toInt()}%"
+                    else -> "CERCA AGGIORNAMENTI"
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(u * 0.006f))
+                        .background(Color(0xFF1B2160))
+                        .border(1.dp, Color(0xFF33428F), RoundedCornerShape(u * 0.006f))
+                        .padding(horizontal = u * 0.02f, vertical = u * 0.012f),
+                ) { Px(label, sp(u * 0.02f), TextMain) }
+            }
+            Note(
+                when (state.updStatus) {
+                    LauncherState.UPD_LATEST -> "SEI ALL'ULTIMA VERSIONE (BUILD ${BuildConfig.BUILD_NUMBER})."
+                    LauncherState.UPD_ERROR -> "CONTROLLO NON RIUSCITO: VERIFICA LA CONNESSIONE A INTERNET."
+                    LauncherState.UPD_AVAILABLE -> "VERSIONE INSTALLATA: BUILD ${BuildConfig.BUILD_NUMBER}. ANDROID TI CHIEDERÀ DI CONFERMARE L'INSTALLAZIONE."
+                    else -> "VERSIONE INSTALLATA: BUILD ${BuildConfig.BUILD_NUMBER}."
+                },
+                u,
+                pw * 0.82f,
+            )
         }
         PanelFooter(state, ru, pw) { NavHints(ru) }
     }

@@ -298,6 +298,30 @@ class MainActivity : ComponentActivity(), DeckHost {
         main.post { block() }
     }
 
+    override fun cacheDirPath(): String = cacheDir.absolutePath
+
+    /** Avvia l'installatore di sistema sull'APK scaricato (aggiorna l'app esistente, stessa firma). */
+    override fun installApk(path: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                state.showToast("CONSENTI L'INSTALLAZIONE DA QUESTA APP, POI RIPREMI AGGIORNA")
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", java.io.File(path))
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            state.showToast("IMPOSSIBILE AVVIARE L'INSTALLAZIONE")
+        }
+    }
+
     // ---------------------------------------------------------------- input
 
     // Intercettiamo i tasti prima della gerarchia di view, così il focus di Compose non li "ruba".
