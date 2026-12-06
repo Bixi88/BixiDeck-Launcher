@@ -279,7 +279,10 @@ class MainActivity : ComponentActivity(), DeckHost {
 
     override fun vibrate() {
         try {
-            vibrator?.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
+            // Impulso più lungo (35 ms) e alla massima intensità, se il motore la supporta
+            val v = vibrator ?: return
+            val amp = if (v.hasAmplitudeControl()) 255 else VibrationEffect.DEFAULT_AMPLITUDE
+            v.vibrate(VibrationEffect.createOneShot(35, amp))
         } catch (e: Exception) {
         }
     }
