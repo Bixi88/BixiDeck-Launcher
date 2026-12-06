@@ -15,7 +15,7 @@ data class AppEntry(val packageName: String, val label: String)
 
 class AppIcon(val image: ImageBitmap, val color: Color)
 
-/** Tutto resta in locale: lista app dal PackageManager, preferiti/recenti in SharedPreferences private. */
+/** Tutto resta in locale: lista app dal PackageManager, preferenze in SharedPreferences private. */
 class AppRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("deck", Context.MODE_PRIVATE)
@@ -48,7 +48,7 @@ class AppRepository(private val context: Context) {
             val px = Bitmap.createScaledBitmap(bmp, 1, 1, true).getPixel(0, 0)
             val avg = Color(px).copy(alpha = 1f)
             // Scurisce verso il blu notte per mantenere lo stile uniforme
-            val tint = androidx.compose.ui.graphics.lerp(avg, Color(0xFF0A1A66), 0.45f)
+            val tint = androidx.compose.ui.graphics.lerp(avg, Color(0xFF0A1A66), 0.35f)
             AppIcon(bmp.asImageBitmap(), tint).also { iconCache[packageName] = it }
         } catch (e: Exception) {
             null
@@ -67,6 +67,20 @@ class AppRepository(private val context: Context) {
     fun saveRecents(value: List<String>) {
         prefs.edit().putString(KEY_RECENT, value.joinToString(",")).apply()
     }
+
+    // ---------------------------------------------------------------- preferenze
+
+    fun getBool(key: String, def: Boolean): Boolean = prefs.getBoolean(key, def)
+    fun setBool(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
+
+    fun getInt(key: String, def: Int): Int = prefs.getInt(key, def)
+    fun setInt(key: String, value: Int) { prefs.edit().putInt(key, value).apply() }
+
+    fun getFloat(key: String, def: Float): Float = prefs.getFloat(key, def)
+    fun setFloat(key: String, value: Float) { prefs.edit().putFloat(key, value).apply() }
+
+    fun getString(key: String, def: String): String = prefs.getString(key, def) ?: def
+    fun setString(key: String, value: String) { prefs.edit().putString(key, value).apply() }
 
     private companion object {
         const val KEY_FAV = "favorites"
