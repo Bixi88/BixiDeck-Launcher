@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.DeckLauncher" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/deck_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Disegna anche sotto il notch/punch-hole in landscape (i margini laterali li gestisce Compose) -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>
