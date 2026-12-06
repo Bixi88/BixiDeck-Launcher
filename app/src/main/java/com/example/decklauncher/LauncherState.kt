@@ -40,7 +40,7 @@ class LauncherState(
     private val onLaunch: (String) -> Boolean,
     private val onSystem: (TileKind) -> Unit,
 ) {
-    val tabNames = listOf("PREFERITI", "RACCOLTA", "IMPOSTAZIONI")
+    val tabNames = listOf("PREFERITI", "RACCOLTA", "ACCESSORI")
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList())
         private set
@@ -143,11 +143,14 @@ class LauncherState(
     // ---------------------------------------------------------------- lista app
 
     val visible: List<AppEntry>
-        get() = when (tab) {
-            0 -> apps.filter { it.packageName in favorites }
-            2 -> emptyList()
-            else -> apps
-        }
+        get() = visibleFor(tab)
+
+    /** Lista per una scheda precisa (serve alla transizione tra schede, quando due schede sono visibili insieme). */
+    fun visibleFor(t: Int): List<AppEntry> = when (t) {
+        0 -> apps.filter { it.packageName in favorites }
+        2 -> emptyList()
+        else -> apps
+    }
 
     val current: AppEntry? get() = visible.getOrNull(selected)
 

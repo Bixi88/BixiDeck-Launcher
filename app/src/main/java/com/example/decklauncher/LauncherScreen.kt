@@ -6,7 +6,25 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.view.KeyEvent
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.lerp as colorLerp
+import androidx.compose.ui.unit.lerp as dpLerp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -57,7 +75,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -134,43 +151,74 @@ fun LauncherScreen(state: LauncherState, repo: AppRepository) {
             }
         }
     }
+    var lastToast by remember { mutableStateOf("") }
+    state.toast?.let { lastToast = it }
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(BgTop, BgMid, BgGlow)))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            // Solo i lati (notch in landscape): in verticale usiamo sempre l'altezza intera
+            // dello schermo, così le proporzioni restano identiche con o senza barre di sistema.
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
     ) {
         val screenW = maxWidth
-        val u: Dp = minOf(maxHeight, screenW * 0.5f)
-        val side = screenW * 0.028f
+        val u: Dp = maxHeight // tutte le misure sono frazioni dell'altezza schermo
+        val wPx = constraints.maxWidth.toFloat()
+        val hPx = constraints.maxHeight.toFloat()
 
-        // Alone azzurro dietro la fila di card
+        // Aloni azzurri di sfondo
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(Color(0x552A5BEA), Color(0x00000000)),
-                        center = Offset(screenW.value * 0.45f, u.value * 1.02f),
-                        radius = screenW.value * 0.55f,
+                        colors = listOf(Color(0x773A62F0), Color(0x00000000)),
+                        center = Offset(wPx * 0.82f, hPx * 0.42f),
+                        radius = hPx * 1.25f,
+                    )
+                )
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0x331B3BC0), Color(0x00000000)),
+                        center = Offset(wPx * 0.2f, hPx * 0.95f),
+                        radius = hPx * 0.9f,
                     )
                 )
         )
 
-        Column(Modifier.fillMaxSize()) {
-            StatusBar(u, side)
-            Spacer(Modifier.height(u * 0.014f))
-            TabPill(state, u)
-            when (state.tab) {
-                LauncherState.TAB_SETTINGS -> SettingsGrid(state, u, screenW)
-                else -> CollectionBody(state, repo, u, screenW)
-            }
+        // Corpo: scorre di lato quando si cambia scheda
+        AnimatedContent(
+            targetState = state.tab,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 7 * dir } +
+                    fadeIn(tween(260))) togetherWith
+                    (slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 7 * dir } +
+                        fadeOut(tween(160)))
+            },
+            label = "body",
+        ) { tab ->
+            if (tab == LauncherState.TAB_SETTINGS) SettingsGrid(state, u, screenW)
+            else CollectionBody(state, repo, u, screenW, tab)
         }
 
-        BaseFooter(state, u, side, Modifier.align(Alignment.BottomCenter))
+        StatusBar(u)
+        TabPill(state, u, Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f))
+        BaseFooter(state, u, Modifier.align(Alignment.BottomCenter))
         PanelHost(state, u, screenW)
-        state.toast?.let { ToastBox(it, u, screenW) }
+
+        AnimatedVisibility(
+            visible = state.toast != null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(tween(160)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(200)),
+        ) { ToastBox(lastToast, u) }
     }
 }
 
@@ -186,6 +234,7 @@ private fun Px(
     letterSpacing: TextUnit = 0.sp,
     bold: Boolean = false,
     modifier: Modifier = Modifier,
+    lineHeightMult: Float = 1.35f,
 ) {
     BasicText(
         text = text,
@@ -198,7 +247,7 @@ private fun Px(
             fontSize = size,
             letterSpacing = letterSpacing,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            lineHeight = size * 1.35f,
+            lineHeight = size * lineHeightMult,
             textAlign = align,
         ),
     )
@@ -207,7 +256,7 @@ private fun Px(
 // ---------------------------------------------------------------- status bar
 
 @Composable
-private fun StatusBar(u: Dp, side: Dp) {
+private fun StatusBar(u: Dp) {
     var clock by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -221,21 +270,44 @@ private fun StatusBar(u: Dp, side: Dp) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = side, end = side, top = u * 0.012f)
-            .height(u * 0.045f),
+            .padding(start = u * 0.05f, end = u * 0.05f, top = u * 0.02f)
+            .height(u * 0.05f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Px(clock, sp(u * 0.032f), Ice)
+        Px(clock, sp(u * 0.04f), Ice, letterSpacing = 1.sp)
         Spacer(Modifier.weight(1f))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(u * 0.022f),
+            horizontalArrangement = Arrangement.spacedBy(u * 0.018f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(u * 0.03f)) { BluetoothGlyph() }
-            Box(Modifier.size(u * 0.03f)) { SignalGlyph() }
-            Box(Modifier.size(u * 0.03f)) { VolumeGlyph() }
-            Box(Modifier.size(u * 0.042f)) { BatteryGlyph(level) }
+            Box(Modifier.size(u * 0.04f)) { BluetoothGlyph() }
+            Box(Modifier.size(u * 0.045f)) { WifiGlyph() }
+            Box(Modifier.size(u * 0.04f)) { SignalGlyph() }
+            Box(Modifier.size(u * 0.062f)) { BatteryGlyph(level) }
         }
+    }
+}
+
+@Composable
+private fun WifiGlyph() {
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.9f
+        for (i in 0..2) {
+            val r = h * (0.3f + 0.27f * i)
+            drawArc(
+                color = Ice,
+                startAngle = -135f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(cx - r, cy - r),
+                size = Size(r * 2f, r * 2f),
+                style = Stroke(w * 0.13f),
+            )
+        }
+        drawCircle(Ice, w * 0.07f, Offset(cx, cy - h * 0.02f))
     }
 }
 
@@ -360,117 +432,128 @@ private fun BatteryGlyph(level: Int) {
 // ---------------------------------------------------------------- barra schede
 
 @Composable
-private fun TabPill(state: LauncherState, u: Dp) {
+private fun TabPill(state: LauncherState, u: Dp, modifier: Modifier = Modifier) {
+    val pill = RoundedCornerShape(50)
     Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
+        modifier
+            .clip(pill)
+            .background(Color(0xE6050A2A))
+            .border(1.5.dp, Color(0xFF1C2754), pill)
+            .padding(horizontal = u * 0.037f, vertical = u * 0.021f),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color(0xCC0A0F2E))
-                .border(1.5.dp, Color(0xFF2B3566), RoundedCornerShape(50))
-                .padding(horizontal = u * 0.018f, vertical = u * 0.011f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ShoulderChip("L1", u)
-            Spacer(Modifier.width(u * 0.022f))
-            state.tabNames.forEachIndexed { i, name ->
-                val active = i == state.tab
-                Column(
-                    Modifier.pointerInput(i) { detectTapGestures { state.goToTab(i) } },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Px(
-                        name,
-                        sp(u * 0.024f),
-                        if (active) TextMain else TextDim,
-                        letterSpacing = 1.sp,
-                        bold = active,
-                    )
-                    Spacer(Modifier.height(u * 0.009f))
-                    Box(
-                        Modifier
-                            .width(u * 0.075f)
-                            .height(u * 0.007f)
-                            .clip(RoundedCornerShape(50))
-                            .background(if (active) Cyan else Color.Transparent)
-                    )
-                }
-                if (i < state.tabNames.lastIndex) Spacer(Modifier.width(u * 0.034f))
-            }
-            Spacer(Modifier.width(u * 0.022f))
-            ShoulderChip("R1", u)
+        ShoulderChip("L1", u)
+        Spacer(Modifier.width(u * 0.046f))
+        state.tabNames.forEachIndexed { i, name ->
+            TabItem(name, i == state.tab, u) { state.goToTab(i) }
+            if (i < state.tabNames.lastIndex) Spacer(Modifier.width(u * 0.055f))
         }
+        Spacer(Modifier.width(u * 0.046f))
+        ShoulderChip("R1", u)
+    }
+}
+
+@Composable
+private fun TabItem(name: String, active: Boolean, u: Dp, onTap: () -> Unit) {
+    val t by animateFloatAsState(if (active) 1f else 0f, tween(240, easing = FastOutSlowInEasing), label = "tab")
+    Column(
+        Modifier.pointerInput(Unit) { detectTapGestures { onTap() } },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.height(u * 0.057f), contentAlignment = Alignment.Center) {
+            Px(
+                name,
+                sp(u * (0.032f + 0.013f * t)),
+                colorLerp(TextDim, TextMain, t),
+                letterSpacing = 1.sp,
+                bold = t > 0.5f,
+            )
+        }
+        Spacer(Modifier.height(u * 0.01f))
+        Box(
+            Modifier
+                .height(u * 0.015f)
+                .width(u * 0.081f * t)
+                .clip(RoundedCornerShape(50))
+                .background(Cyan)
+        )
     }
 }
 
 @Composable
 private fun ShoulderChip(label: String, u: Dp) {
+    val r = RoundedCornerShape(u * 0.016f)
     Box(
         Modifier
-            .width(u * 0.062f)
-            .height(u * 0.04f)
-            .clip(RoundedCornerShape(u * 0.012f))
-            .border(1.5.dp, Color(0xFF46527F), RoundedCornerShape(u * 0.012f))
+            .width(u * 0.098f)
+            .height(u * 0.054f)
+            .clip(r)
+            .border(1.5.dp, Color(0xFF55608F), r)
             .background(Color(0x33101834)),
         contentAlignment = Alignment.Center,
     ) {
-        Px(label, sp(u * 0.02f), Color(0xFFC3CCEA))
+        Px(label, sp(u * 0.032f), Color(0xFFC3CCEA))
     }
 }
 
 // ---------------------------------------------------------------- raccolta
 
 @Composable
-private fun CollectionBody(state: LauncherState, repo: AppRepository, u: Dp, screenW: Dp) {
-    val items = state.visible
+private fun CollectionBody(state: LauncherState, repo: AppRepository, u: Dp, screenW: Dp, tab: Int) {
+    val items = state.visibleFor(tab)
     val listState = rememberLazyListState()
-    val big = u * 0.172f
+    val title = items.getOrNull(state.selected)?.label.orEmpty()
 
-    LaunchedEffect(state.selected, state.tab, items.size) {
+    // La carta selezionata resta ancorata a sinistra, le altre scorrono
+    LaunchedEffect(state.selected, items.size) {
         if (items.isNotEmpty()) listState.animateScrollToItem(state.selected.coerceAtMost(items.size - 1))
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(u * 0.042f))
-        CollectionTitle(state.current?.label.orEmpty(), u, screenW * 0.028f)
-        Spacer(Modifier.weight(1f))
+    Box(Modifier.fillMaxSize()) {
+        // Titolo: dissolvenza incrociata quando cambia il gioco
+        AnimatedContent(
+            targetState = title,
+            modifier = Modifier.padding(start = u * 0.135f, top = u * 0.206f).height(u * 0.1f),
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+            label = "title",
+        ) { t ->
+            Px(t, sp(u * 0.062f), TextMain, bold = true, modifier = Modifier.padding(end = u * 0.1f))
+        }
 
-        Box(Modifier.fillMaxWidth().height(u * 0.46f)) {
-            LazyRow(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = (screenW - big) / 2f, end = (screenW - big) / 2f),
-                horizontalArrangement = Arrangement.spacedBy(u * 0.013f),
-                verticalAlignment = Alignment.Top,
-            ) {
-                itemsIndexed(items, key = { _, app -> app.packageName }) { index, app ->
-                    AppCard(
-                        app = app,
-                        repo = repo,
-                        selected = index == state.selected,
-                        favorite = app.packageName in state.favorites,
-                        u = u,
-                        onTap = {
-                            if (index == state.selected) state.launchAt(index) else state.select(index)
-                        },
-                        onLongPress = { state.toggleFavorite(app.packageName) },
-                    )
-                }
-            }
-            if (items.isEmpty()) {
-                Px(
-                    if (state.tab == 0) "NESSUN PREFERITO\nPREMI X" else "NESSUNA APP",
-                    sp(u * 0.028f),
-                    TextDim,
-                    maxLines = 2,
-                    align = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center),
+        LazyRow(
+            state = listState,
+            modifier = Modifier
+                .padding(top = u * 0.3f)
+                .fillMaxWidth()
+                .height(u * 0.7f),
+            contentPadding = PaddingValues(start = u * 0.139f, end = screenW * 0.6f),
+            horizontalArrangement = Arrangement.spacedBy(u * 0.02f),
+            verticalAlignment = Alignment.Top,
+        ) {
+            itemsIndexed(items, key = { _, app -> app.packageName }) { index, app ->
+                AppCard(
+                    app = app,
+                    repo = repo,
+                    selected = index == state.selected,
+                    favorite = app.packageName in state.favorites,
+                    u = u,
+                    onTap = {
+                        if (index == state.selected) state.launchAt(index) else state.select(index)
+                    },
+                    onLongPress = { state.toggleFavorite(app.packageName) },
                 )
             }
         }
-        Spacer(Modifier.height(u * 0.1f))
+        if (items.isEmpty()) {
+            Px(
+                if (tab == 0) "NESSUN PREFERITO\nPREMI X" else "NESSUNA APP",
+                sp(u * 0.04f),
+                TextDim,
+                maxLines = 2,
+                align = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
     }
 }
 
@@ -498,15 +581,21 @@ private fun AppCard(
     val icon by produceState<AppIcon?>(null, app.packageName) {
         value = withContext(Dispatchers.Default) { repo.loadIcon(app.packageName) }
     }
-    val big = u * 0.172f
-    val small = u * 0.152f
-    val w by animateDpAsState(if (selected) big else small, tween(180), label = "w")
-    val h = w * 1.55f
-    val shape = RoundedCornerShape(u * 0.011f)
+    // 0 = non selezionata, 1 = selezionata: tutto (misure, bordo, alone) segue questo valore
+    val p by animateFloatAsState(
+        if (selected) 1f else 0f,
+        tween(230, easing = FastOutSlowInEasing),
+        label = "sel",
+    )
+    val w = dpLerp(u * 0.246f, u * 0.352f, p)
+    val h = w * 1.52f
+    val top = dpLerp(u * 0.1345f, u * 0.033f, p)
+    val shape = RoundedCornerShape(u * 0.024f)
 
     Column(
         Modifier
             .width(w)
+            .padding(top = top)
             .pointerInput(app.packageName) {
                 detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() })
             }
@@ -515,15 +604,8 @@ private fun AppCard(
             Modifier
                 .fillMaxWidth()
                 .height(h)
-                .then(
-                    if (selected) {
-                        Modifier
-                            .shadow(u * 0.02f, shape, ambientColor = Color(0x88FFFFFF), spotColor = Color(0x88FFFFFF))
-                            .border(2.dp, Color.White, shape)
-                    } else {
-                        Modifier.border(1.dp, Color(0x22FFFFFF), shape)
-                    }
-                )
+                .softGlow(Color.White, u * 0.05f, u * 0.024f, p)
+                .border(dpLerp(u * 0.002f, u * 0.0095f, p), colorLerp(Color(0x22FFFFFF), Color.White, p), shape)
                 .clip(shape)
         ) {
             CardFace(app, icon, u, selected)
@@ -531,48 +613,66 @@ private fun AppCard(
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(u * 0.008f)
-                        .size(u * 0.026f)
+                        .padding(u * 0.012f)
+                        .size(u * 0.05f)
                         .clip(CircleShape)
                         .background(Color(0xCC000000)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Px("★", sp(u * 0.014f), Yellow)
+                    Px("★", sp(u * 0.03f), Yellow)
                 }
             }
         }
-        Reflection(app, icon, u, h, selected)
+        Reflection(app, icon, u, h, p)
     }
 }
 
+/** Alone morbido attorno a un rettangolo arrotondato (indipendente dalla versione di Android). */
+private fun Modifier.softGlow(color: Color, radius: Dp, corner: Dp, strength: Float): Modifier =
+    drawBehind {
+        if (strength <= 0.01f) return@drawBehind
+        val r = radius.toPx()
+        val cr = corner.toPx()
+        val steps = 9
+        for (i in 1..steps) {
+            val f = i / steps.toFloat()
+            val grow = r * f
+            drawRoundRect(
+                color = color.copy(alpha = strength * (1f - f) * (1f - f) * 0.34f),
+                topLeft = Offset(-grow, -grow),
+                size = Size(size.width + grow * 2f, size.height + grow * 2f),
+                cornerRadius = CornerRadius(cr + grow),
+            )
+        }
+    }
+
 @Composable
-private fun Reflection(app: AppEntry, icon: AppIcon?, u: Dp, cardH: Dp, selected: Boolean) {
+private fun Reflection(app: AppEntry, icon: AppIcon?, u: Dp, cardH: Dp, p: Float) {
     val reflH = cardH * 0.3f
     Box(
         Modifier
             .fillMaxWidth()
+            .padding(top = u * 0.006f)
             .height(reflH)
-            .graphicsLayer { clip = true; alpha = if (selected) 0.45f else 0.3f }
+            .graphicsLayer { clip = true; alpha = 0.28f + 0.17f * p }
             .drawWithContent {
                 drawContent()
                 drawRect(
                     brush = Brush.verticalGradient(
                         0f to Color.Black,
-                        0.3f to Color.Black.copy(alpha = 0.5f),
+                        0.35f to Color.Black.copy(alpha = 0.45f),
                         1f to Color.Transparent,
                     ),
                     blendMode = BlendMode.DstIn,
                 )
             }
     ) {
+        // Specchio verticale attorno al centro: in alto compare il fondo della carta
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(cardH)
-                .graphicsLayer {
-                    scaleY = -1f
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                }
+                .graphicsLayer { scaleY = -1f }
         ) {
             CardFace(app, icon, u, false)
         }
@@ -585,7 +685,7 @@ private fun CardFace(app: AppEntry, icon: AppIcon?, u: Dp, selected: Boolean) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(base, Color(0xFF0A1038)))),
+            .background(Brush.verticalGradient(listOf(base, base.copy(alpha = 0.92f), Color(0xFF0A1038)))),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {
@@ -593,18 +693,10 @@ private fun CardFace(app: AppEntry, icon: AppIcon?, u: Dp, selected: Boolean) {
                 bitmap = icon.image,
                 contentDescription = app.label,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(u * 0.014f),
+                modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Px(app.label.take(1).uppercase(), sp(u * 0.06f), TextMain)
-        }
-        if (selected) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(u * 0.06f)
-                    .background(Brush.verticalGradient(listOf(Color(0x22FFFFFF), Color(0x00FFFFFF))))
-            )
+            Px(app.label.take(1).uppercase(), sp(u * 0.1f), TextMain)
         }
     }
 }
@@ -612,39 +704,59 @@ private fun CardFace(app: AppEntry, icon: AppIcon?, u: Dp, selected: Boolean) {
 // ---------------------------------------------------------------- footer
 
 @Composable
-private fun BaseFooter(state: LauncherState, u: Dp, side: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(u * 0.1f)
-            .background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0xB3010309)))),
-    ) {
-        Row(
+private fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifier) {
+    val settings = state.tab == LauncherState.TAB_SETTINGS
+    val barAlpha by animateFloatAsState(if (settings) 1f else 0f, tween(260), label = "footBar")
+    val side = u * 0.083f
+
+    Box(modifier.fillMaxWidth().height(u * 0.2f)) {
+        // Sfumatura scura (Preferiti / Raccolta)
+        Box(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = 1f - barAlpha }
+                .background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0xCC02030F))))
+        )
+        // Barra piena (Accessori)
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(u * 0.139f)
+                .graphicsLayer { alpha = barAlpha }
+                .background(Brush.verticalGradient(listOf(Color(0xE60B1550), Color(0xF2070C3C))))
+        )
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(u * 0.139f)
                 .padding(horizontal = side),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Signature(u)
             Spacer(Modifier.weight(1f))
-            if (state.tab == LauncherState.TAB_SETTINGS) {
-                HintKey({ DpadGlyph(u * 0.032f) }, null, u)
-                HintLabel("NAVIGA", u)
-                Spacer(Modifier.width(u * 0.035f))
-                HintKey(null, "A", u)
-                HintLabel("SELEZIONE", u)
-            } else {
-                HintKey({ DpadGlyph(u * 0.032f) }, null, u)
-                HintLabel("NAVIGA", u)
-                Spacer(Modifier.width(u * 0.035f))
-                HintKey(null, "X", u)
-                HintLabel("OPZIONI", u)
-                Spacer(Modifier.width(u * 0.035f))
-                HintKey(null, "Y", u)
-                HintLabel("RIPRODUCI CASUALE", u)
-                Spacer(Modifier.width(u * 0.035f))
-                HintKey(null, "A", u)
-                HintLabel("GIOCA", u)
+            AnimatedContent(
+                targetState = settings,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
+                label = "hints",
+            ) { s ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HintKey({ DpadGlyph(u * 0.055f) }, null, u)
+                    HintLabel("NAVIGA", u)
+                    if (s) {
+                        Spacer(Modifier.width(u * 0.048f))
+                        HintKey(null, "A", u, light = true)
+                        HintLabel("SELEZIONE", u)
+                    } else {
+                        Spacer(Modifier.width(u * 0.03f))
+                        HintPill("X", "OPZIONI", u) { state.toggleFavorite() }
+                        Spacer(Modifier.width(u * 0.019f))
+                        HintPill("Y", "RIPRODUCI CASUALE", u) { state.launchRandom() }
+                        Spacer(Modifier.width(u * 0.019f))
+                        HintPill("A", "GIOCA", u) { state.launchSelected() }
+                    }
+                }
             }
         }
     }
@@ -652,48 +764,52 @@ private fun BaseFooter(state: LauncherState, u: Dp, side: Dp, modifier: Modifier
 
 @Composable
 private fun Signature(u: Dp) {
-    val style = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontSize = sp(u * 0.03f),
-        letterSpacing = 1.5.sp,
-        fontWeight = FontWeight.Medium,
-    )
-    Box {
-        BasicText(
-            "GAMEDECK",
-            style = style.copy(color = Color(0xFFFF2D55).copy(alpha = 0.5f)),
-            modifier = Modifier.graphicsLayer { translationX = -1.6f; translationY = 0.6f },
-        )
-        BasicText(
-            "GAMEDECK",
-            style = style.copy(color = Color(0xFF00E5FF).copy(alpha = 0.5f)),
-            modifier = Modifier.graphicsLayer { translationX = 1.6f; translationY = -0.6f },
-        )
-        BasicText("GAMEDECK", style = style.copy(color = Color(0xFFF2F4FF)))
-    }
+    Px("GAMEDECK", sp(u * 0.036f), Color(0xFF7C8AE0), letterSpacing = 1.sp, bold = true)
 }
 
 @Composable
-private fun HintKey(glyph: (@Composable () -> Unit)?, letter: String?, u: Dp) {
+private fun HintKey(
+    glyph: (@Composable () -> Unit)?,
+    letter: String?,
+    u: Dp,
+    light: Boolean = false,
+    diameter: Dp = u * 0.07f,
+) {
     if (glyph != null) {
-        Box(Modifier.size(u * 0.034f), contentAlignment = Alignment.Center) { glyph() }
+        Box(Modifier.size(diameter), contentAlignment = Alignment.Center) { glyph() }
     } else {
         Box(
             Modifier
-                .size(u * 0.034f)
-                .clip(RoundedCornerShape(50))
-                .background(Color(0xFF232A38)),
+                .size(diameter)
+                .clip(CircleShape)
+                .background(if (light) Color(0xFF56619A) else Color(0xFF4A5170)),
             contentAlignment = Alignment.Center,
         ) {
-            Px(letter.orEmpty(), sp(u * 0.019f), TextMain)
+            Px(letter.orEmpty(), sp(diameter * 0.52f), Color(0xFFE6EAFA), bold = true)
         }
     }
-    Spacer(Modifier.width(u * 0.012f))
+    Spacer(Modifier.width(u * 0.016f))
+}
+
+@Composable
+private fun HintPill(letter: String, label: String, u: Dp, onTap: (() -> Unit)? = null) {
+    Row(
+        Modifier
+            .height(u * 0.104f)
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x990F1A48))
+            .then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else Modifier)
+            .padding(start = u * 0.02f, end = u * 0.033f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HintKey(null, letter, u, diameter = u * 0.063f)
+        Px(label, sp(u * 0.028f), Color(0xFFE3E8F8), letterSpacing = 1.sp, bold = true)
+    }
 }
 
 @Composable
 private fun HintLabel(text: String, u: Dp) {
-    Px(text, sp(u * 0.019f), Color(0xFFD7DDEE))
+    Px(text, sp(u * 0.028f), Color(0xFFE3E8F8), letterSpacing = 1.sp, bold = true)
 }
 
 @Composable
@@ -714,31 +830,48 @@ private fun DpadGlyph(size: Dp) {
 private fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
     val listState = rememberLazyListState()
     val rowStates = remember(state.sections) { state.sections.map { LazyListState() } }
-    val side = screenW * 0.028f
 
+    // Scorrimento verticale: la sezione col fuoco si ancora in alto
+    LaunchedEffect(state.gridRow) {
+        listState.animateScrollToItem(state.gridRow)
+    }
+    // Scorrimento orizzontale: solo se il riquadro uscirebbe dallo schermo
     LaunchedEffect(state.gridRow, state.gridCol) {
-        rowStates.getOrNull(state.gridRow)?.animateScrollToItem(state.gridCol)
-        if (listState.firstVisibleItemIndex != state.gridRow) listState.animateScrollToItem(state.gridRow)
+        val rs = rowStates.getOrNull(state.gridRow) ?: return@LaunchedEffect
+        val vis = rs.layoutInfo.visibleItemsInfo
+        if (vis.isEmpty()) return@LaunchedEffect
+        val col = state.gridCol
+        if (col <= vis.first().index) {
+            rs.animateScrollToItem(col)
+        } else if (col >= vis.last().index) {
+            rs.animateScrollToItem((col - (vis.size - 2)).coerceAtLeast(0))
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = u * 0.028f, bottom = u * 0.12f),
+            contentPadding = PaddingValues(top = u * 0.1855f, bottom = u * 0.7f),
         ) {
             itemsIndexed(state.sections) { row, section ->
-                Column {
-                    Px(
-                        section.title,
-                        sp(u * 0.036f),
-                        TextMain,
-                        modifier = Modifier.padding(start = side, bottom = u * 0.014f),
-                    )
+                Column(Modifier.fillMaxWidth().height(u * 0.532f)) {
+                    Box(
+                        Modifier.height(u * 0.073f).padding(start = u * 0.056f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Px(section.title, sp(u * 0.05f), TextMain, bold = true, letterSpacing = 0.5.sp)
+                    }
                     LazyRow(
                         state = rowStates[row],
-                        contentPadding = PaddingValues(start = side, end = screenW * 0.12f),
-                        horizontalArrangement = Arrangement.spacedBy(u * 0.014f),
+                        modifier = Modifier.height(u * 0.431f),
+                        contentPadding = PaddingValues(
+                            start = u * 0.08f,
+                            end = screenW * 0.25f,
+                            top = u * 0.055f,
+                            bottom = u * 0.041f,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(u * 0.07f),
                         verticalAlignment = Alignment.Top,
                     ) {
                         itemsIndexed(section.tiles) { col, tile ->
@@ -753,99 +886,130 @@ private fun SettingsGrid(state: LauncherState, u: Dp, screenW: Dp) {
                             )
                         }
                     }
-                    Box(
-                        Modifier
-                            .padding(start = side, top = u * 0.014f, bottom = u * 0.024f)
-                            .width(screenW * 0.42f)
-                            .height(2.dp)
-                            .background(Color(0xFF5A6178))
-                    )
+                    RowScrollBar(rowStates[row], section.tiles.size, u, screenW)
                 }
             }
         }
 
         // barra di scorrimento verticale
         val total = state.sections.size
-        val trackH = u * 0.5f
-        val thumbH = trackH / total.coerceAtLeast(1)
+        val trackH = u * 0.6f
+        val thumbH = u * 0.19f
+        val frac by animateFloatAsState(
+            if (total <= 1) 0f else state.gridRow / (total - 1f),
+            tween(320, easing = FastOutSlowInEasing),
+            label = "vbar",
+        )
         Box(
             Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = screenW * 0.006f)
-                .width(3.dp)
+                .align(Alignment.TopEnd)
+                .padding(top = u * 0.2f, end = u * 0.004f)
+                .width(u * 0.009f)
                 .height(trackH)
-                .background(Color(0x14FFFFFF))
         ) {
             Box(
                 Modifier
-                    .width(3.dp)
+                    .offset(y = (trackH - thumbH) * frac)
+                    .fillMaxWidth()
                     .height(thumbH)
-                    .offset(y = thumbH * state.gridRow)
-                    .background(Color(0xFFB9C0D6))
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xCC9AA3C0))
             )
         }
     }
 }
 
+/** Barra sotto ogni riga: segue lo scorrimento orizzontale (come nell'app originale). */
+@Composable
+private fun RowScrollBar(rs: LazyListState, cols: Int, u: Dp, screenW: Dp) {
+    if (cols <= 5) {
+        Spacer(Modifier.height(u * 0.009f))
+        return
+    }
+    val thumbW = screenW * (3.4f / cols).coerceIn(0.2f, 0.6f)
+    val frac by remember(rs, cols) {
+        derivedStateOf {
+            val first = rs.layoutInfo.visibleItemsInfo.firstOrNull()
+            val idx = if (first == null) 0f else first.index + (-first.offset).toFloat() / first.size.coerceAtLeast(1)
+            (idx / (cols - 4).coerceAtLeast(1)).coerceIn(0f, 1f)
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(u * 0.009f)) {
+        Box(
+            Modifier
+                .offset(x = u * 0.028f + (screenW - u * 0.056f - thumbW) * frac)
+                .width(thumbW)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF6B7391))
+        )
+    }
+}
+
 @Composable
 private fun TileView(tile: SettingsTile, u: Dp, focused: Boolean, onTap: () -> Unit) {
-    val baseW = u * 0.205f
-    val w by animateDpAsState(if (focused) baseW * 1.1f else baseW, tween(140), label = "tileW")
-    val h = w * 1.62f
-    val iconSize = w * 0.66f
-    val shape = RoundedCornerShape(u * 0.016f)
+    val scale by animateFloatAsState(
+        if (focused) 1.18f else 1f,
+        spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "tileScale",
+    )
+    val f by animateFloatAsState(if (focused) 1f else 0f, tween(170), label = "tileFocus")
+    val w = u * 0.252f
+    val h = u * 0.335f
+    val iconSize = w * 0.75f
+    val shape = RoundedCornerShape(u * 0.052f)
 
     Column(
         Modifier
             .width(w)
             .height(h)
-            .then(
-                if (focused) {
-                    Modifier
-                        .shadow(u * 0.018f, shape, ambientColor = Color(0x66FFFFFF), spotColor = Color(0x66FFFFFF))
-                        .border(2.5.dp, Color(0xFFB9C2E0), shape)
-                } else {
-                    Modifier.border(1.5.dp, TileBorder, shape)
-                }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .softGlow(Color.White, u * 0.022f, u * 0.052f, f * 0.7f)
+            .border(
+                dpLerp(u * 0.004f, u * 0.0065f, f),
+                colorLerp(Color(0xFF6E7899), Color(0xFFB5BED8), f),
+                shape,
             )
             .clip(shape)
-            .background(if (focused) Color(0xFF424960) else TileBg)
+            .background(colorLerp(Color(0xB0404C70), Color(0xD04D5A80), f))
             .pointerInput(tile.label) { detectTapGestures { onTap() } }
-            .padding(top = u * 0.016f),
+            .padding(top = u * 0.0315f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(iconSize)) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(u * 0.02f))
-                    .background(tileGradient(tile)),
-                contentAlignment = Alignment.Center,
-            ) {
-                TileGlyph(tile.kind, Modifier.size(iconSize * 0.55f))
-            }
+        Box(
+            Modifier
+                .size(iconSize)
+                .clip(RoundedCornerShape(u * 0.04f))
+                .background(tileGradient(tile)),
+            contentAlignment = Alignment.Center,
+        ) {
+            TileGlyph(tile.kind, Modifier.size(iconSize * 0.55f))
             if (tile.pro) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = w * 0.02f, y = -u * 0.008f)
-                        .clip(RoundedCornerShape(u * 0.004f))
                         .background(Yellow)
-                        .padding(horizontal = u * 0.006f, vertical = u * 0.002f),
+                        .padding(horizontal = u * 0.011f, vertical = u * 0.003f),
                 ) {
-                    Px("PRO", sp(u * 0.012f), Color(0xFF1A1400))
+                    Px("PRO", sp(u * 0.02f), Color(0xFF1A1400), bold = true, lineHeightMult = 1.1f)
                 }
             }
         }
-        Spacer(Modifier.height(u * 0.012f))
-        Px(
-            tile.label,
-            sp(u * 0.019f),
-            TextMain,
-            maxLines = 2,
-            align = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = u * 0.008f),
-        )
+        Box(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = u * 0.01f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Px(
+                tile.label,
+                sp(u * 0.032f),
+                TextMain,
+                maxLines = 2,
+                align = TextAlign.Center,
+                bold = true,
+                letterSpacing = 0.5.sp,
+                lineHeightMult = 1.15f,
+            )
+        }
     }
 }
 
@@ -1019,7 +1183,11 @@ private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
     }
     val shown = if (state.panel != DeckPanel.NONE) state.panel else lastPanel
     val open = state.panel != DeckPanel.NONE
-    val progress by animateFloatAsState(if (open) 1f else 0f, tween(200), label = "panel")
+    val progress by animateFloatAsState(
+        if (open) 1f else 0f,
+        tween(if (open) 330 else 240, easing = FastOutSlowInEasing),
+        label = "panel",
+    )
     if (shown == DeckPanel.NONE || progress <= 0.01f) return
 
     val pw = screenW * 0.815f
@@ -1028,6 +1196,7 @@ private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.55f * progress))
+                .pointerInput(Unit) { detectTapGestures { state.closePanel() } }
         )
         Box(
             Modifier
@@ -1036,9 +1205,11 @@ private fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
                 .align(Alignment.CenterEnd)
                 .offset(x = pw * (1f - progress))
                 .background(
-                    if (shown == DeckPanel.GAMEPAD) Color(0xFF05060B) else PanelBlue
+                    if (shown == DeckPanel.GAMEPAD) Brush.verticalGradient(listOf(Color(0xFF05060B), Color(0xFF05060B)))
+                    else Brush.verticalGradient(listOf(Color(0xFF0D1676), Color(0xFF070C54)))
                 )
                 .border(1.dp, PanelLine)
+                .pointerInput(Unit) { detectTapGestures { } }
         ) {
             when (shown) {
                 DeckPanel.PREFERENCES -> PreferencesPanel(state, u, pw)
@@ -1059,49 +1230,48 @@ private fun PanelFooter(
     pw: Dp,
     rightHints: @Composable () -> Unit,
 ) {
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
-            .height(u * 0.095f)
-            .background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0x66000000))))
-            .padding(horizontal = pw * 0.03f),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(u * 0.139f)
+            .background(Brush.verticalGradient(listOf(Color(0xE60A1352), Color(0xF2070D40)))),
     ) {
         Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color(0xFF2A2F5C))
-                .padding(horizontal = u * 0.018f, vertical = u * 0.01f),
+            Modifier.fillMaxSize().padding(horizontal = pw * 0.05f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            Row(
                 Modifier
-                    .size(u * 0.03f)
-                    .clip(CircleShape)
-                    .background(Color(0xFF0E1230)),
-                contentAlignment = Alignment.Center,
-            ) { Px("B", sp(u * 0.018f), TextMain) }
-            Spacer(Modifier.width(u * 0.012f))
-            Px("INDIETRO", sp(u * 0.019f), TextMain)
+                    .height(u * 0.104f)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF2A3470))
+                    .pointerInput(Unit) { detectTapGestures { state.closePanel() } }
+                    .padding(start = u * 0.02f, end = u * 0.033f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HintKey(null, "B", u, diameter = u * 0.063f)
+                Px("INDIETRO", sp(u * 0.026f), TextMain, letterSpacing = 1.sp, bold = true)
+            }
+            Spacer(Modifier.weight(1f))
+            rightHints()
         }
-        Spacer(Modifier.weight(1f))
-        rightHints()
     }
 }
 
 @Composable
 private fun NavHints(u: Dp) {
-    HintKey({ DpadGlyph(u * 0.03f) }, null, u)
+    HintKey({ DpadGlyph(u * 0.055f) }, null, u)
     HintLabel("NAVIGA", u)
-    Spacer(Modifier.width(u * 0.03f))
-    HintKey(null, "A", u)
+    Spacer(Modifier.width(u * 0.048f))
+    HintKey(null, "A", u, light = true)
     HintLabel("SELEZIONA", u)
 }
 
 // ---------------------------------------------------------------- preferenze
 
 @Composable
-private fun PreferencesPanel(state: LauncherState, u: Dp, pw: Dp) {
+private fun PreferencesPanel(state: LauncherState, ru: Dp, pw: Dp) {
+    val u = ru * 1.85f
     val scroll = rememberScrollState()
     val positions = remember { mutableStateMapOf<Int, Int>() }
 
@@ -1116,7 +1286,7 @@ private fun PreferencesPanel(state: LauncherState, u: Dp, pw: Dp) {
             Modifier
                 .weight(1f)
                 .verticalScroll(scroll)
-                .padding(start = pw * 0.05f, end = pw * 0.06f, top = u * 0.03f, bottom = u * 0.1f)
+                .padding(start = pw * 0.075f, end = pw * 0.06f, top = u * 0.07f, bottom = u * 0.1f)
         ) {
             val mark = { index: Int ->
                 Modifier
@@ -1211,7 +1381,7 @@ private fun PreferencesPanel(state: LauncherState, u: Dp, pw: Dp) {
                 ) { Px("REIMPOSTA PREDEFINITI", sp(u * 0.02f), TextMain) }
             }
         }
-        PanelFooter(state, u, pw) { NavHints(u) }
+        PanelFooter(state, ru, pw) { NavHints(ru) }
     }
 }
 
@@ -1224,11 +1394,16 @@ private fun SectionHeader(text: String, u: Dp) {
 @Composable
 private fun PrefRow(index: Int, focus: Int, modifier: Modifier, u: Dp, content: @Composable () -> Unit) {
     val focused = focus == index
+    val bg by animateColorAsState(
+        if (focused) Color(0x1AFFFFFF) else Color.Transparent,
+        tween(150),
+        label = "prefBg",
+    )
     Row(
         modifier
             .padding(vertical = u * 0.004f)
             .clip(RoundedCornerShape(u * 0.006f))
-            .background(if (focused) Color(0x14FFFFFF) else Color.Transparent)
+            .background(bg)
             .padding(horizontal = u * 0.012f, vertical = u * 0.004f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1241,7 +1416,7 @@ private fun PrefRow(index: Int, focus: Int, modifier: Modifier, u: Dp, content: 
         Spacer(Modifier.width(u * 0.012f))
         content()
     }
-    Spacer(Modifier.height(u * 0.016f))
+    Spacer(Modifier.height(u * 0.036f))
 }
 
 @Composable
@@ -1273,7 +1448,7 @@ private fun SelectBox(text: String, u: Dp, width: Dp) {
 private fun CheckRow(checked: Boolean, label: String, u: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CheckBox(checked, u)
-        Spacer(Modifier.width(u * 0.016f))
+        Spacer(Modifier.width(u * 0.026f))
         Px(label, sp(u * 0.02f), TextMain, maxLines = 3)
     }
 }
@@ -1309,7 +1484,7 @@ private fun CheckBox(checked: Boolean, u: Dp) {
 private fun RadioRow(selected: Boolean, label: String, u: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Radio(selected, u)
-        Spacer(Modifier.width(u * 0.016f))
+        Spacer(Modifier.width(u * 0.026f))
         Px(label, sp(u * 0.02f), TextMain)
     }
 }
@@ -1360,7 +1535,8 @@ private fun Note(text: String, u: Dp, width: Dp) {
 // ---------------------------------------------------------------- effetti sonori
 
 @Composable
-private fun SoundsPanel(state: LauncherState, u: Dp, pw: Dp) {
+private fun SoundsPanel(state: LauncherState, ru: Dp, pw: Dp) {
+    val u = ru * 1.85f
     val scroll = rememberScrollState()
     val positions = remember { mutableStateMapOf<Int, Int>() }
     val sampleSelection = remember { mutableStateMapOf<Int, Int>() }
@@ -1437,7 +1613,7 @@ private fun SoundsPanel(state: LauncherState, u: Dp, pw: Dp) {
                 Px("RIPRODUZIONE CASUALE DEI BRANI IMPORTATI", sp(u * 0.018f), TextMain)
             }
         }
-        PanelFooter(state, u, pw) { NavHints(u) }
+        PanelFooter(state, ru, pw) { NavHints(ru) }
     }
 }
 
@@ -1591,7 +1767,8 @@ private fun sampleBrush(category: Int, index: Int): Brush {
 // ---------------------------------------------------------------- cartelle
 
 @Composable
-private fun FoldersPanel(state: LauncherState, u: Dp, pw: Dp, screenW: Dp) {
+private fun FoldersPanel(state: LauncherState, ru: Dp, pw: Dp, screenW: Dp) {
+    val u = ru * 1.85f
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.weight(1f).padding(start = pw * 0.05f, end = pw * 0.04f, top = u * 0.04f)) {
             Column(Modifier.weight(1f)) {
@@ -1644,8 +1821,8 @@ private fun FoldersPanel(state: LauncherState, u: Dp, pw: Dp, screenW: Dp) {
                 }
             }
         }
-        PanelFooter(state, u, pw) {
-            NavHints(u)
+        PanelFooter(state, ru, pw) {
+            NavHints(ru)
             Spacer(Modifier.width(u * 0.03f))
             Row(
                 Modifier
@@ -1656,8 +1833,8 @@ private fun FoldersPanel(state: LauncherState, u: Dp, pw: Dp, screenW: Dp) {
                     .padding(horizontal = u * 0.014f, vertical = u * 0.008f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HintKey(null, "Y", u)
-                HintLabel("OTTIENI PRO PASS", u)
+                HintKey(null, "Y", ru, light = true)
+                HintLabel("OTTIENI PRO PASS", ru)
             }
         }
     }
@@ -1705,7 +1882,7 @@ private fun FoldersPreview(u: Dp, width: Dp) {
                         .clip(RoundedCornerShape(50))
                         .background(Color(0xFF151B40))
                         .padding(horizontal = u * 0.01f, vertical = u * 0.004f),
-                ) { Px("L1  PREFERITI  RACCOLTA  IMPOSTAZIONI  R1", sp(u * 0.009f), TextDim) }
+                ) { Px("L1  PREFERITI  RACCOLTA  ACCESSORI  R1", sp(u * 0.009f), TextDim) }
             }
             Spacer(Modifier.height(u * 0.008f))
             Px("Balatro", sp(u * 0.012f), TextMain)
@@ -1734,7 +1911,8 @@ private fun FoldersPreview(u: Dp, width: Dp) {
 // ---------------------------------------------------------------- tester gamepad
 
 @Composable
-private fun GamepadPanel(state: LauncherState, u: Dp, pw: Dp) {
+private fun GamepadPanel(state: LauncherState, ru: Dp, pw: Dp) {
+    val u = ru * 1.35f
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val h = maxHeight
@@ -1837,30 +2015,7 @@ private fun GamepadPanel(state: LauncherState, u: Dp, pw: Dp) {
         FaceButton("B", down(KeyEvent.KEYCODE_BUTTON_B), u, Modifier.offset(x = faceX + btn * 1.8f, y = faceY + btn * 0.9f).size(btn))
         FaceButton("A", down(KeyEvent.KEYCODE_BUTTON_A), u, Modifier.offset(x = faceX + btn * 0.9f, y = faceY + btn * 1.8f).size(btn))
 
-        // Footer
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(u * 0.095f)
-                .padding(horizontal = pw * 0.03f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF1B2140))
-                    .padding(horizontal = u * 0.018f, vertical = u * 0.01f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(u * 0.03f).clip(CircleShape).background(Color(0xFF0E1230)),
-                    contentAlignment = Alignment.Center,
-                ) { Px("B", sp(u * 0.018f), TextMain) }
-                Spacer(Modifier.width(u * 0.012f))
-                Px("INDIETRO", sp(u * 0.019f), TextMain)
-            }
-        }
+        Box(Modifier.align(Alignment.BottomCenter)) { PanelFooter(state, ru, pw) { } }
     }
 }
 
@@ -1941,7 +2096,8 @@ private fun FaceButton(label: String, pressed: Boolean, u: Dp, modifier: Modifie
 // ---------------------------------------------------------------- informazioni
 
 @Composable
-private fun InfoPanel(state: LauncherState, u: Dp, pw: Dp) {
+private fun InfoPanel(state: LauncherState, ru: Dp, pw: Dp) {
+    val u = ru * 1.85f
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).padding(start = pw * 0.06f, top = u * 0.06f)) {
             Px("GAMEDECK", sp(u * 0.04f), TextMain, bold = true)
@@ -1959,7 +2115,7 @@ private fun InfoPanel(state: LauncherState, u: Dp, pw: Dp) {
                 maxLines = 3,
             )
         }
-        PanelFooter(state, u, pw) { NavHints(u) }
+        PanelFooter(state, ru, pw) { NavHints(ru) }
     }
 }
 
@@ -1974,18 +2130,16 @@ private fun InfoLine(label: String, value: String, u: Dp) {
 // ---------------------------------------------------------------- toast
 
 @Composable
-private fun ToastBox(text: String, u: Dp, screenW: Dp) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Box(
-            Modifier
-                .padding(bottom = u * 0.16f)
-                .clip(RoundedCornerShape(u * 0.01f))
-                .background(Color(0xEE0B1030))
-                .border(1.dp, Color(0xFF3A4580), RoundedCornerShape(u * 0.01f))
-                .padding(horizontal = u * 0.03f, vertical = u * 0.014f),
-        ) {
-            Px(text, sp(u * 0.022f), TextMain, bold = true)
-        }
+private fun ToastBox(text: String, u: Dp) {
+    Box(
+        Modifier
+            .padding(bottom = u * 0.2f)
+            .clip(RoundedCornerShape(u * 0.02f))
+            .background(Color(0xEE0B1030))
+            .border(1.dp, Color(0xFF3A4580), RoundedCornerShape(u * 0.02f))
+            .padding(horizontal = u * 0.05f, vertical = u * 0.026f),
+    ) {
+        Px(text, sp(u * 0.034f), TextMain, bold = true)
     }
 }
 
