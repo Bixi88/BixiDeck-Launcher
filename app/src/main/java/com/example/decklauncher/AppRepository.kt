@@ -50,6 +50,8 @@ class AppRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("deck", Context.MODE_PRIVATE)
     private val iconCache = ConcurrentHashMap<String, AppIcon>()
+    /** Icone originali delle scorciatoie: separate dalla cache, così non coprono le copertine personalizzate. */
+    private val shortcutIcons = ConcurrentHashMap<String, Bitmap>()
     private val coverDir = File(context.filesDir, "covers").apply { mkdirs() }
     private val soundDir = File(context.filesDir, "sounds").apply { mkdirs() }
 
@@ -90,6 +92,9 @@ class AppRepository(private val context: Context) {
         coverFile(entry.id)?.let { f ->
             val bmp = BitmapFactory.decodeFile(f.absolutePath)
             if (bmp != null) return makeIcon(bmp, entry.id, true)
+        }
+        if (entry.kind == EntryKind.SHORTCUT) {
+            return shortcutIcons[entry.id]?.let { makeIcon(it, entry.id, false) }
         }
         if (entry.kind != EntryKind.APP) return null
         return try {
@@ -374,7 +379,7 @@ class AppRepository(private val context: Context) {
                             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                             d.setBounds(0, 0, size, size)
                             d.draw(Canvas(bmp))
-                            makeIcon(bmp, id, false)
+                            shortcutIcons[id] = bmp
                         }
                     } catch (e: Exception) {
                     }
