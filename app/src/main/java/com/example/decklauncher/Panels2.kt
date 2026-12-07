@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -50,10 +52,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -111,7 +115,10 @@ internal fun ListPanel(state: LauncherState, p: DeckPanel, ru: Dp, pw: Dp) {
                 }
             }
             var fi = 0
-            for (r in rows) {
+            var ri = 0
+            while (ri < rows.size) {
+                val r = rows[ri]
+                ri++
                 when (r) {
                     is PRow.Header -> {
                         Spacer(Modifier.height(u * 0.012f))
@@ -120,6 +127,21 @@ internal fun ListPanel(state: LauncherState, p: DeckPanel, ru: Dp, pw: Dp) {
                     is PRow.Note -> Note(r.text, u, pw * 0.8f)
                     is PRow.Info -> InfoRow(r.label, r.value, u)
                     is PRow.Cover -> CoverPreview(state, r.entry, u)
+                    is PRow.CardPreview -> {
+                        // Le righe che seguono stanno a sinistra, il mockup della schermata a destra
+                        val group = rows.subList(ri, minOf(ri + r.span, rows.size))
+                        ri += group.size
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                for (g in group) {
+                                    val idx = fi++
+                                    FocusableRow(idx, state, positions, u) { focused -> RowContent(state, g, focused, u, pw) }
+                                }
+                            }
+                            Spacer(Modifier.width(u * 0.02f))
+                            HomeMock(state, r.size, u, pw * 0.4f)
+                        }
+                    }
                     else -> {
                         val idx = fi++
                         FocusableRow(idx, state, positions, u) { focused -> RowContent(state, r, focused, u, pw) }
@@ -242,6 +264,165 @@ private fun CoverPreview(state: LauncherState, entry: AppEntry, u: Dp) {
                 .clip(RoundedCornerShape(u * 0.01f))
                 .border(1.5.dp, Color(0xAAFFFFFF), RoundedCornerShape(u * 0.01f))
         ) { CardFace(entry, icon, u) }
+    }
+}
+
+/** Mini mockup della schermata iniziale, con la stessa geometria delle carte vere. */
+@Composable
+private fun HomeMock(state: LauncherState, choice: Int, u: Dp, w: Dp) {
+    val theme = DeckThemes[state.themeId.coerceIn(0, DeckThemes.lastIndex)]
+    val cs = when (choice) {
+        0 -> 0.88f
+        2 -> 1.12f
+        else -> 1f
+    }
+    val shape = RoundedCornerShape(u * 0.008f)
+    Box(
+        Modifier
+            .size(width = w, height = w * 0.5625f)
+            .clip(shape)
+            .border(1.5.dp, Color(0x66FFFFFF), shape)
+            .clipToBounds()
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = this.size.width
+            val sh = this.size.height
+            drawRect(Brush.verticalGradient(listOf(theme.top, theme.mid, theme.glow)))
+            // barra in alto: tre schede e orologio
+            val barY = sh * 0.075f
+            val barH = sh * 0.035f
+            val dim = Color(0x66FFFFFF)
+            val tabsX = listOf(0.07f, 0.17f, 0.27f)
+            for ((k, x) in tabsX.withIndex()) {
+                drawRoundRect(
+                    if (k == 1) theme.accent else dim,
+                    Offset(sw * x, barY), Size(sw * 0.08f, barH), CornerRadius(barH / 2),
+                )
+            }
+            drawRoundRect(dim, Offset(sw * 0.87f, barY), Size(sw * 0.07f, barH), CornerRadius(barH / 2))
+            // carte (selezionata a sinistra, le altre più piccole)
+            val geo = CardGeo(sh, cs)
+            for (i in 0..9) {
+                val x = geo.x(i, 0f)
+                if (x > sw) break
+                val s = geo.scale(i, 0f)
+                val cw = geo.ws * s
+                val ch = geo.hs * s
+                val top = geo.top(i, 0f)
+                val sel = i == 0
+                val radius = CornerRadius(sh * 0.02f)
+                drawRoundRect(
+                    Brush.verticalGradient(
+                        if (sel) listOf(Color(0xFF4A63D8), Color(0xFF1B2A8A))
+                        else listOf(Color(0xFF2B3F9E), Color(0xFF0E1650)),
+                        startY = top, endY = top + ch,
+                    ),
+                    Offset(x, top), Size(cw, ch), radius,
+                )
+                if (sel) drawRoundRect(theme.accent, Offset(x, top), Size(cw, ch), radius, style = Stroke(sh * 0.012f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CoverPickerPanel(state: LauncherState, ru: Dp, pw: Dp) {
+    val u = ru * 1.85f
+    val items = state.pickItems
+    val idx = state.pickIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+    val item = items.getOrNull(idx)
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = pw * 0.07f, vertical = u * 0.05f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Px("SCEGLI COPERTINA", sp(u * 0.028f), TextMain, bold = true)
+            Px(state.pickQuery.uppercase(), sp(u * 0.017f), TextDim)
+            Spacer(Modifier.height(u * 0.02f))
+            Row(
+                Modifier.fillMaxWidth().weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                PickArrow(true, u) { state.pickMove(-1) }
+                Spacer(Modifier.width(u * 0.03f))
+                val shape = RoundedCornerShape(u * 0.01f)
+                Box(
+                    Modifier
+                        .size(width = u * 0.24f, height = u * 0.365f)
+                        .clip(shape)
+                        .border(1.5.dp, Color(0xAAFFFFFF), shape)
+                        .pointerInput(Unit) { detectTapGestures { state.pickApply() } }
+                ) {
+                    if (item != null) {
+                        val img = remember(item) { item.bitmap.asImageBitmap() }
+                        Image(
+                            bitmap = img,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF111B6E)), contentAlignment = Alignment.Center) {
+                            Px(
+                                state.pickStatus.ifEmpty { "..." }, sp(u * 0.019f), TextDim,
+                                align = TextAlign.Center, maxLines = 3, modifier = Modifier.padding(u * 0.012f),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(u * 0.03f))
+                PickArrow(false, u) { state.pickMove(1) }
+            }
+            Spacer(Modifier.height(u * 0.02f))
+            if (item != null) {
+                val src = when {
+                    item.url.contains("steam") -> "STEAM"
+                    item.url.contains("libretro") -> "LIBRETRO"
+                    else -> ""
+                }
+                Px(
+                    "${idx + 1} / ${items.size}" + (if (state.pickLoading) " +" else "") +
+                        (if (src.isNotEmpty()) "   $src" else ""),
+                    sp(u * 0.022f), TextMain, bold = true,
+                )
+            }
+        }
+        PanelFooter(state, ru, pw) {
+            HintKey({ DpadGlyph(ru * 0.055f) }, null, ru)
+            HintLabel("SCORRI", ru)
+            Spacer(Modifier.width(ru * 0.048f))
+            HintKey(null, "A", ru, light = true)
+            HintLabel("APPLICA", ru)
+        }
+    }
+}
+
+@Composable
+private fun PickArrow(left: Boolean, u: Dp, onTap: () -> Unit) {
+    Box(
+        Modifier
+            .size(u * 0.06f)
+            .clip(CircleShape)
+            .background(Color(0x33FFFFFF))
+            .pointerInput(Unit) { detectTapGestures { onTap() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(u * 0.026f)) {
+            val w = size.width
+            val h = size.height
+            val path = Path().apply {
+                if (left) {
+                    moveTo(w * 0.7f, h * 0.1f); lineTo(w * 0.3f, h * 0.5f); lineTo(w * 0.7f, h * 0.9f)
+                } else {
+                    moveTo(w * 0.3f, h * 0.1f); lineTo(w * 0.7f, h * 0.5f); lineTo(w * 0.3f, h * 0.9f)
+                }
+            }
+            drawPath(path, TextMain, style = Stroke(w * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }
 

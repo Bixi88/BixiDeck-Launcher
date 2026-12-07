@@ -87,6 +87,16 @@ object CoverSearch {
         }
     }
 
+    /** Riduce l'immagine a [max] px sul lato lungo (per tenere leggero l'elenco di anteprime). */
+    fun downscale(src: Bitmap, max: Int): Bitmap {
+        val biggest = maxOf(src.width, src.height)
+        if (biggest <= max) return src
+        val k = max / biggest.toFloat()
+        return Bitmap.createScaledBitmap(
+            src, (src.width * k).toInt().coerceAtLeast(1), (src.height * k).toInt().coerceAtLeast(1), true,
+        )
+    }
+
     // ---------------------------------------------------------------- Steam
 
     private fun steam(q: String): List<String> {

@@ -1,6 +1,7 @@
 package com.example.decklauncher
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
@@ -18,8 +19,11 @@ import kotlin.math.abs
 /** Pannello laterale aperto sopra la schermata corrente. */
 enum class DeckPanel {
     NONE, PREFERENCES, SOUNDS, FOLDERS, GAMEPAD, INFO,
-    OPTIONS, APPEARANCE, TOUCH, ANALYZE, PLAYPC, RETRO, ARTWORK,
+    OPTIONS, APPEARANCE, TOUCH, ANALYZE, PLAYPC, RETRO, ARTWORK, COVERPICK,
 }
+
+/** Una copertina trovata online, già scaricata, nel selettore manuale. */
+class PickItem(val url: String, val bitmap: Bitmap)
 
 /** Icona disegnata dentro il riquadro della griglia Impostazioni. */
 enum class TileKind {
@@ -71,8 +75,11 @@ sealed class PRow {
     class Note(val text: String) : PRow() { override val focusable: Boolean get() = false }
     class Info(val label: String, val value: String) : PRow() { override val focusable: Boolean get() = false }
     class Cover(val entry: AppEntry) : PRow() { override val focusable: Boolean get() = false }
-    /** Mini anteprima della dimensione delle carte (0 piccole, 1 normali, 2 grandi). */
-    class CardPreview(val size: Int) : PRow() { override val focusable: Boolean get() = false }
+    /**
+     * Mini mockup della schermata iniziale: sta a destra delle [span] righe che lo seguono
+     * (size: 0 piccole, 1 normali, 2 grandi).
+     */
+    class CardPreview(val size: Int, val span: Int = 3) : PRow() { override val focusable: Boolean get() = false }
     class Check(val label: String, val checked: Boolean, val onToggle: () -> Unit) : PRow()
     class Choice(val label: String, val selected: Boolean, val dot: androidx.compose.ui.graphics.Color? = null, val onPick: () -> Unit) : PRow()
     class Action(
@@ -567,6 +574,10 @@ class LauncherState(
     }
 
     fun closePanel() {
+        if (panel == DeckPanel.COVERPICK) {
+            leavePicker()
+            return
+        }
         if (panel != DeckPanel.NONE) sfx(2)
         panel = DeckPanel.NONE
         editing = false
@@ -919,6 +930,7 @@ class LauncherState(
                 add(PRow.Cover(e))
                 add(PRow.Action("IMPORTA LOGO DA FILE", RowIcon.IMAGE) { importCover(e) })
                 add(PRow.Action("CERCA COPERTINA ONLINE", RowIcon.SEARCH) { searchCover(e) })
+                add(PRow.Action("SCEGLI COPERTINA ONLINE", RowIcon.SEARCH) { openCoverPicker(e) })
                 add(PRow.Edit("MODIFICA TITOLO", titleDraft) { titleDraft = it })
                 add(PRow.Action("REIMPOSTA PREDEFINITI", RowIcon.RESET) { resetPresentation(e) })
             }
@@ -990,10 +1002,7 @@ class LauncherState(
         }
     }
 
-    // Ricerca copertina online: usa il titolo scritto nel campo, premendo ancora passa alla successiva.
-    private var coverCands: List<String> = emptyList()
-    private var coverCandKey = ""
-    private var coverCandIdx = 0
+    // Ricerca automatica: usa il titolo scritto nel campo e applica la migliore copertina trovata.
     private var coverSearching = false
 
     private fun searchCover(e: AppEntry) {
@@ -1003,43 +1012,116 @@ class LauncherState(
             toast = "SCRIVI UN TITOLO"
             return
         }
-        val key = e.id + "|" + q.lowercase()
-        val cached = if (key == coverCandKey && coverCands.isNotEmpty()) coverCands else null
-        val lastIdx = coverCandIdx
         coverSearching = true
         toast = "RICERCA COPERTINA..."
         host.runBg {
-            val cands = cached ?: CoverSearch.candidates(q, e.platform, e.kind == EntryKind.ROM)
-            var applied = -1
-            if (cands.isNotEmpty()) {
-                val n = cands.size
-                val start = if (cached != null) (lastIdx + 1) % n else 0
-                for (k in 0 until n) {
-                    val i = (start + k) % n
-                    val bmp = CoverSearch.download(cands[i]) ?: continue
-                    if (repo.setCoverBitmap(e.id, bmp)) {
-                        applied = i
-                        break
-                    }
+            val cands = CoverSearch.candidates(q, e.platform, e.kind == EntryKind.ROM)
+            var ok = false
+            for (url in cands) {
+                val bmp = CoverSearch.download(url) ?: continue
+                if (repo.setCoverBitmap(e.id, bmp)) {
+                    ok = true
+                    break
                 }
             }
             host.post {
                 coverSearching = false
-                if (applied >= 0) {
-                    coverCandKey = key
-                    coverCands = cands
-                    coverCandIdx = applied
-                    coverTick++
-                    toast = "COPERTINA IMPOSTATA - RIPREMI PER ALTRE"
-                } else {
-                    toast = if (cands.isEmpty()) "NESSUNA COPERTINA TROVATA" else "DOWNLOAD NON RIUSCITO"
+                if (ok) coverTick++
+                toast = when {
+                    ok -> "COPERTINA IMPOSTATA"
+                    cands.isEmpty() -> "NESSUNA COPERTINA TROVATA"
+                    else -> "DOWNLOAD NON RIUSCITO"
                 }
             }
         }
     }
 
+    // ---------------------------------------------------------------- selettore manuale delle copertine
+
+    var pickItems by mutableStateOf<List<PickItem>>(emptyList())
+        private set
+    var pickIndex by mutableIntStateOf(0)
+        private set
+    var pickQuery by mutableStateOf("")
+        private set
+    var pickStatus by mutableStateOf("")
+        private set
+    var pickLoading by mutableStateOf(false)
+        private set
+    private var pickEntry: AppEntry? = null
+    private var pickToken = 0
+    private var pickReturnFocus = 0
+
+    /** Cerca col titolo scritto nel campo e mostra tutte le copertine trovate, da scorrere con sinistra/destra. */
+    fun openCoverPicker(e: AppEntry) {
+        val q = titleDraft.trim()
+        if (q.isEmpty()) {
+            toast = "SCRIVI UN TITOLO"
+            return
+        }
+        val token = ++pickToken
+        pickEntry = e
+        pickQuery = q
+        pickItems = emptyList()
+        pickIndex = 0
+        pickStatus = "RICERCA IN CORSO..."
+        pickLoading = true
+        pickReturnFocus = listFocus
+        openPanel(DeckPanel.COVERPICK)
+        host.runBg {
+            val cands = CoverSearch.candidates(q, e.platform, e.kind == EntryKind.ROM)
+            for (url in cands) {
+                if (token != pickToken) return@runBg
+                val bmp = CoverSearch.download(url)?.let { CoverSearch.downscale(it, 640) } ?: continue
+                host.post {
+                    if (token == pickToken) {
+                        pickItems = pickItems + PickItem(url, bmp)
+                        pickStatus = ""
+                    }
+                }
+            }
+            host.post {
+                if (token == pickToken) {
+                    pickLoading = false
+                    if (pickItems.isEmpty()) pickStatus = "NESSUNA COPERTINA TROVATA"
+                }
+            }
+        }
+    }
+
+    fun pickMove(delta: Int) {
+        val n = pickItems.size
+        if (n <= 1) return
+        pickIndex = (pickIndex + delta).mod(n)
+        sfx(5)
+        tick()
+    }
+
+    fun pickApply() {
+        val e = pickEntry ?: return
+        val item = pickItems.getOrNull(pickIndex) ?: return
+        host.runBg {
+            val ok = repo.setCoverBitmap(e.id, item.bitmap)
+            host.post {
+                if (ok) coverTick++
+                toast = if (ok) "COPERTINA IMPOSTATA" else "IMPOSTAZIONE NON RIUSCITA"
+                leavePicker()
+            }
+        }
+    }
+
+    /** Torna alle opzioni del gioco (non chiude tutto) e interrompe i download in corso. */
+    fun leavePicker() {
+        if (panel != DeckPanel.COVERPICK) return
+        pickToken++
+        pickLoading = false
+        pickItems = emptyList()
+        panel = DeckPanel.OPTIONS
+        listFocus = pickReturnFocus
+        sfx(2)
+    }
+
     private fun resetPresentation(e: AppEntry) {
-        coverCandKey = ""
         repo.clearTitle(e.id)
         repo.clearCover(e.id)
         val original = repo.defaultLabel(e)
@@ -1111,10 +1193,10 @@ class LauncherState(
 
     private fun appearanceRows(): List<PRow> = buildList {
         add(PRow.Header("DIMENSIONE DELLE CARTE"))
+        add(PRow.CardPreview(cardSize, 3))
         add(PRow.Choice("PICCOLE", cardSize == 0) { setCardSize(0) })
         add(PRow.Choice("NORMALI", cardSize == 1) { setCardSize(1) })
         add(PRow.Choice("GRANDI", cardSize == 2) { setCardSize(2) })
-        add(PRow.CardPreview(cardSize))
         add(PRow.Header("ELEMENTI"))
         add(PRow.Check("RIFLESSI SOTTO LE CARTE", reflections) { setReflections(!reflections) })
         add(PRow.Check("MOSTRA IL TITOLO DEL GIOCO", showTitle) { setShowTitle(!showTitle) })
@@ -1327,6 +1409,16 @@ class LauncherState(
                     KeyEvent.KEYCODE_DPAD_RIGHT -> jumpList(1)
                     KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> activateList()
                     KeyEvent.KEYCODE_BUTTON_B -> closePanel()
+                    else -> return false
+                }
+                return true
+            }
+            DeckPanel.COVERPICK -> {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> pickMove(-1)
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> pickMove(1)
+                    KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> pickApply()
+                    KeyEvent.KEYCODE_BUTTON_B -> leavePicker()
                     else -> return false
                 }
                 return true

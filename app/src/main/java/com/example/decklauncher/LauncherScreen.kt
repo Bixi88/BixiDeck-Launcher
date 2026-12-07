@@ -1555,6 +1555,7 @@ internal fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
                 DeckPanel.FOLDERS -> FoldersPanel(state, u, pw, screenW)
                 DeckPanel.GAMEPAD -> GamepadPanel(state, u, pw)
                 DeckPanel.INFO -> InfoPanel(state, u, pw)
+                DeckPanel.COVERPICK -> CoverPickerPanel(state, u, pw)
                 DeckPanel.TOUCH -> TouchPanel(state, u, pw)
                 DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.ANALYZE,
                 DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK -> ListPanel(state, shown, u, pw)
