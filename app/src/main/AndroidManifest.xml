@@ -4,7 +4,7 @@
     <!--
       Permessi:
       - VIBRATE (normale) per il feedback sui tasti.
-      - INTERNET: usato SOLO per controllare/scaricare gli aggiornamenti dalle release GitHub del progetto.
+      - INTERNET: aggiornamenti dalle release GitHub, copertine e sfondi dei giochi (solo titoli di giochi/ROM).
       - REQUEST_INSTALL_PACKAGES: per avviare l'installazione dell'APK scaricato (Android chiede conferma).
       Niente storage, niente contatti: file e cartelle si scelgono col selettore di sistema.
       Per vedere le app installate basta questo <queries> (nessuna QUERY_ALL_PACKAGES).

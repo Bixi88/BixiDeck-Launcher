@@ -29,7 +29,7 @@ class PickItem(val url: String, val bitmap: Bitmap)
 enum class TileKind {
     PREFERENCES, APPEARANCE,
     THEME_HORIZON, THEME_SPADES, THEME_REVERIE, THEME_WHITE,
-    THEME_ORION, THEME_TARGET, THEME_AURORA, THEME_MALEVOLOUS, THEME_PORTAL,
+    THEME_ORION, THEME_TARGET, THEME_AURORA, THEME_MALEVOLOUS, THEME_PORTAL, THEME_SWITCH,
     SOUNDS, RETRO_LOADER, FOLDERS, ARTWORK, PLAY_PC, ANALYZE_STORE, TOUCH_TESTER, GAMEPAD_TESTER,
     BLUETOOTH, SCREEN, SYSTEM_SETTINGS, INFO,
 }
@@ -199,6 +199,10 @@ class LauncherState(
         private set
     @set:JvmName("assignShowTitle")
     var showTitle by mutableStateOf(repo.getBool(KEY_SHOW_TITLE, true))
+        private set
+    /** Solo tema Switch: sfondo orizzontale del gioco selezionato (scaricato e tenuto in cache). */
+    @set:JvmName("assignDynamicBackdrop")
+    var dynamicBackdrop by mutableStateOf(repo.getBool(KEY_BACKDROP, true))
         private set
     @set:JvmName("assignClock24")
     var clock24 by mutableStateOf(repo.getBool(KEY_CLOCK24, true))
@@ -615,6 +619,7 @@ class LauncherState(
     fun setCardSize(v: Int) { cardSize = v; repo.setInt(KEY_CARD_SIZE, v) }
     fun setReflections(v: Boolean) { reflections = v; repo.setBool(KEY_REFLECTIONS, v) }
     fun setShowTitle(v: Boolean) { showTitle = v; repo.setBool(KEY_SHOW_TITLE, v) }
+    fun setDynamicBackdrop(v: Boolean) { dynamicBackdrop = v; repo.setBool(KEY_BACKDROP, v) }
     fun setClock24(v: Boolean) { clock24 = v; repo.setBool(KEY_CLOCK24, v) }
     fun setBatteryPct(v: Boolean) { batteryPct = v; repo.setBool(KEY_BATT_PCT, v) }
 
@@ -1165,6 +1170,7 @@ class LauncherState(
         add(PRow.Header("ELEMENTI"))
         add(PRow.Check("RIFLESSI SOTTO LE CARTE", reflections) { setReflections(!reflections) })
         add(PRow.Check("MOSTRA IL TITOLO DEL GIOCO", showTitle) { setShowTitle(!showTitle) })
+        add(PRow.Check("SFONDO DINAMICO (TEMA SWITCH)", dynamicBackdrop) { setDynamicBackdrop(!dynamicBackdrop) })
         add(PRow.Check("OROLOGIO A 24 ORE", clock24) { setClock24(!clock24) })
         add(PRow.Check("PERCENTUALE DELLA BATTERIA", batteryPct) { setBatteryPct(!batteryPct) })
     }
@@ -1481,6 +1487,7 @@ class LauncherState(
                 SettingsTile("Tema - Aurora", TileKind.THEME_AURORA, 0xFF2EF2A0),
                 SettingsTile("Tema - Malevolous", TileKind.THEME_MALEVOLOUS, 0xFFB02BFF),
                 SettingsTile("Tema - Portal", TileKind.THEME_PORTAL, 0xFF06304D),
+                SettingsTile("Tema - Switch", TileKind.THEME_SWITCH, 0xFF1B1E2B),
             ),
         ),
         SettingsSection(
@@ -1532,6 +1539,7 @@ class LauncherState(
         const val KEY_CARD_SIZE = "p_card_size"
         const val KEY_REFLECTIONS = "p_reflections"
         const val KEY_SHOW_TITLE = "p_show_title"
+        const val KEY_BACKDROP = "p_backdrop"
         const val KEY_CLOCK24 = "p_clock24"
         const val KEY_BATT_PCT = "p_batt_pct"
     }

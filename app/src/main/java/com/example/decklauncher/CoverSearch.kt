@@ -67,6 +67,19 @@ object CoverSearch {
         return out.distinct()
     }
 
+    /**
+     * Immagini ORIZZONTALI per lo sfondo del tema Switch, dalla più adatta alla meno adatta.
+     * ROM: schermate di gioco di Libretro, poi Steam. Giochi: grafica "hero" di Steam.
+     */
+    fun backdropCandidates(query: String, platform: String, isRom: Boolean): List<String> {
+        val q = query.trim()
+        if (tokens(q).isEmpty()) return emptyList()
+        val out = ArrayList<String>()
+        if (isRom) out += try { libretro(q, platform, "Named_Snaps", 3) } catch (e: Exception) { emptyList() }
+        out += try { steamHeroes(q) } catch (e: Exception) { emptyList() }
+        return out.distinct()
+    }
+
     /** Scarica e decodifica un'immagine (ridotta se enorme). Null se non disponibile. */
     fun download(url: String): Bitmap? {
         val c = open(url) ?: return null
@@ -99,7 +112,7 @@ object CoverSearch {
 
     // ---------------------------------------------------------------- Steam
 
-    private fun steam(q: String): List<String> {
+    private fun steamIds(q: String): List<Int> {
         val body = getText("https://store.steampowered.com/api/storesearch/?term=${enc(q)}&l=english&cc=us") ?: return emptyList()
         val items = JSONObject(body).optJSONArray("items") ?: return emptyList()
         val scored = ArrayList<Pair<Double, Int>>()
@@ -110,17 +123,28 @@ object CoverSearch {
             val s = score(q, item.optString("name"))
             if (s >= MIN_SCORE) scored.add(s to id)
         }
-        val ids = scored.sortedByDescending { it.first }.take(5).map { it.second }
+        return scored.sortedByDescending { it.first }.take(5).map { it.second }
+    }
+
+    private fun steam(q: String): List<String> {
+        val ids = steamIds(q)
         val base = "https://cdn.cloudflare.steamstatic.com/steam/apps"
         // Prima le copertine verticali, poi (ultima spiaggia) le immagini orizzontali.
         return ids.map { "$base/$it/library_600x900.jpg" } + ids.map { "$base/$it/header.jpg" }
     }
 
+    /** Grafica orizzontale larga (1920x620) e, in ultima istanza, l'intestazione del negozio. */
+    private fun steamHeroes(q: String): List<String> {
+        val ids = steamIds(q).take(3)
+        val base = "https://cdn.cloudflare.steamstatic.com/steam/apps"
+        return ids.map { "$base/$it/library_hero.jpg" } + ids.map { "$base/$it/header.jpg" }
+    }
+
     // ---------------------------------------------------------------- Libretro
 
-    private fun libretro(q: String, platform: String): List<String> {
+    private fun libretro(q: String, platform: String, dir: String = "Named_Boxarts", limit: Int = 6): List<String> {
         val folder = LIBRETRO[platform.trim().uppercase()] ?: return emptyList()
-        val base = "https://thumbnails.libretro.com/${folder.replace(" ", "%20")}/Named_Boxarts/"
+        val base = "https://thumbnails.libretro.com/${folder.replace(" ", "%20")}/$dir/"
         val names = listing(folder, base)
         if (names.isEmpty()) return emptyList()
         val scored = ArrayList<Triple<Double, Int, String>>()
@@ -138,15 +162,15 @@ object CoverSearch {
         }
         return scored
             .sortedWith(compareByDescending<Triple<Double, Int, String>> { it.first }.thenBy { it.second })
-            .take(6)
+            .take(limit)
             .map { base + it.third }
     }
 
     private fun listing(folder: String, base: String): List<String> {
-        synchronized(listingCache) { listingCache[folder]?.let { return it } }
+        synchronized(listingCache) { listingCache[base]?.let { return it } }
         val html = getText(base, 4 * 1024 * 1024) ?: return emptyList()
         val list = Regex("href=\"([^\"]+?\\.png)\"").findAll(html).map { it.groupValues[1] }.toList()
-        if (list.isNotEmpty()) synchronized(listingCache) { listingCache[folder] = list }
+        if (list.isNotEmpty()) synchronized(listingCache) { listingCache[base] = list }
         return list
     }
 
