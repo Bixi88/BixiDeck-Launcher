@@ -25,13 +25,7 @@ val DeckThemes: List<DeckTheme> = listOf(
     DeckTheme(7, "AURORA", Color(0xFF031A1F), Color(0xFF063B3A), Color(0xFF1B6B4A), Color(0xFF2EF2A0), Color(0xFFC02BE0), Color(0xFF3DFFB5)),
     DeckTheme(8, "MALEVOLOUS", Color(0xFF0B0314), Color(0xFF1E0733), Color(0xFF4A0E5C), Color(0xFFB02BFF), Color(0xFF5A0F8A), Color(0xFFE070FF)),
     DeckTheme(9, "PORTAL", Color(0xFF031425), Color(0xFF06304D), Color(0xFF0B5A66), Color(0xFFFF9A2E), Color(0xFF2EC8FF), Color(0xFFFF9A2E)),
-    DeckTheme(10, "SWITCH", Color(0xFF14161F), Color(0xFF1B1E2B), Color(0xFF262A3B), Color(0xFF3A3F55), Color(0xFF20253A), Color(0xFF00C3E3)),
 )
-
-/** Id del tema "Switch": cambia anche il layout della home (tile quadrate, titolo sopra, sfondo dinamico). */
-const val SWITCH_THEME_ID = 10
-
-val DeckTheme.isSwitch: Boolean get() = id == SWITCH_THEME_ID
 
 /** Collega ogni riquadro "Tema - ..." della griglia al tema corrispondente. */
 fun themeIdForTile(kind: TileKind): Int? = when (kind) {
@@ -44,6 +38,5 @@ fun themeIdForTile(kind: TileKind): Int? = when (kind) {
     TileKind.THEME_AURORA -> 7
     TileKind.THEME_MALEVOLOUS -> 8
     TileKind.THEME_PORTAL -> 9
-    TileKind.THEME_SWITCH -> SWITCH_THEME_ID
     else -> null
 }

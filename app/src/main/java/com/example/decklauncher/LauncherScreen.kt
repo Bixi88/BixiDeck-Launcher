@@ -194,7 +194,6 @@ internal fun shoulderLabel(scheme: Int, key: String): String =
 fun LauncherScreen(state: LauncherState) {
     val repo = state.repo
     val theme = DeckThemes[state.themeId.coerceIn(0, DeckThemes.lastIndex)]
-    val sw = theme.isSwitch
     SideEffect { Cyan = theme.accent }
 
     LaunchedEffect(state.refreshTick, state.foldersEnabled, state.folderShortcuts) {
@@ -248,7 +247,7 @@ fun LauncherScreen(state: LauncherState) {
         val wPx = constraints.maxWidth.toFloat()
         val hPx = constraints.maxHeight.toFloat()
 
-        CompositionLocalProvider(LocalNavScheme provides state.navButtons, LocalSwitchStyle provides sw) {
+        CompositionLocalProvider(LocalNavScheme provides state.navButtons) {
             // Aloni di sfondo
             Box(
                 Modifier
@@ -273,9 +272,6 @@ fun LauncherScreen(state: LauncherState) {
                     )
             )
 
-            // Tema Switch: immagine orizzontale del gioco selezionato, sotto tile e barre
-            if (sw) SwitchBackdropHost(state, Modifier.fillMaxSize())
-
             // Corpo: dissolvenza tra una scheda e l'altra (come nell'app di riferimento)
             AnimatedContent(
                 targetState = state.tab,
@@ -290,13 +286,11 @@ fun LauncherScreen(state: LauncherState) {
                 label = "body",
             ) { tab ->
                 if (tab == LauncherState.TAB_SETTINGS) SettingsGrid(state, u, screenW)
-                else if (sw) SwitchCollectionBody(state, u, screenW, tab)
                 else CollectionBody(state, u, screenW, tab)
             }
 
             if (state.statusBarMode == 2) StatusBar(u, state.clock24, state.batteryPct)
-            if (sw) SwitchTopBar(state, u, Modifier.align(Alignment.TopStart))
-            else TabPill(state, u, Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f))
+            TabPill(state, u, Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f))
             BaseFooter(state, u, Modifier.align(Alignment.BottomCenter))
             PanelHost(state, u, screenW)
 
@@ -1031,19 +1025,6 @@ internal fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifi
                 .graphicsLayer { alpha = barAlpha }
                 .background(Brush.verticalGradient(listOf(Color(0xE60B1550), Color(0xF2070C3C))))
         )
-        // Tema Switch: linea sottile che separa la scena dalla riga BIXIDECK + comandi
-        if (LocalSwitchStyle.current) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = u * 0.139f)
-                    .padding(horizontal = side)
-                    .fillMaxWidth()
-                    .height(1.5.dp)
-                    .graphicsLayer { alpha = 1f - barAlpha }
-                    .background(Color(0x66FFFFFF))
-            )
-        }
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1517,13 +1498,6 @@ internal fun TileGlyph(kind: TileKind, modifier: Modifier) {
             TileKind.INFO -> {
                 drawCircle(tint, w * 0.07f, Offset(w * 0.5f, h * 0.22f))
                 drawRoundRect(tint, Offset(w * 0.42f, h * 0.4f), Size(w * 0.16f, h * 0.42f), androidx.compose.ui.geometry.CornerRadius(w * 0.03f))
-            }
-            TileKind.THEME_SWITCH -> {
-                // due Joy-Con ai lati dello schermo
-                val r = androidx.compose.ui.geometry.CornerRadius(w * 0.1f)
-                drawRoundRect(Color(0xFF00C3E3), Offset(w * 0.02f, h * 0.14f), Size(w * 0.3f, h * 0.72f), r)
-                drawRoundRect(Color(0xFFFF4554), Offset(w * 0.68f, h * 0.14f), Size(w * 0.3f, h * 0.72f), r)
-                drawRoundRect(tint, Offset(w * 0.36f, h * 0.2f), Size(w * 0.28f, h * 0.6f), androidx.compose.ui.geometry.CornerRadius(w * 0.04f))
             }
             else -> {
                 // temi: rettangolo con gradiente

@@ -52,7 +52,6 @@ class AppRepository(private val context: Context) {
     private val iconCache = ConcurrentHashMap<String, AppIcon>()
     private val coverDir = File(context.filesDir, "covers").apply { mkdirs() }
     private val soundDir = File(context.filesDir, "sounds").apply { mkdirs() }
-    private val backdropDir = File(context.filesDir, "backdrops").apply { mkdirs() }
 
     // ---------------------------------------------------------------- app
 
@@ -195,49 +194,6 @@ class AppRepository(private val context: Context) {
         } catch (e: Exception) {
             false
         }
-    }
-
-    // ---------------------------------------------------------------- sfondi orizzontali (tema Switch)
-
-    private fun backdropFile(id: String, ext: String): File {
-        val d = java.security.MessageDigest.getInstance("SHA-1").digest(id.toByteArray())
-        return File(backdropDir, d.joinToString("") { "%02x".format(it) } + "." + ext)
-    }
-
-    fun loadBackdrop(id: String): Bitmap? {
-        val f = backdropFile(id, "jpg")
-        return if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
-    }
-
-    /**
-     * Sfondo orizzontale di un gioco: dalla cache su disco, altrimenti scaricato (Steam / Libretro) e salvato.
-     * Le app normali non vengono mai cercate online. Da chiamare FUORI dal thread principale.
-     */
-    fun fetchBackdrop(e: AppEntry, allowNetwork: Boolean): Bitmap? {
-        loadBackdrop(e.id)?.let { return it }
-        if (!allowNetwork) return null
-        if (e.kind == EntryKind.SHORTCUT || (e.kind == EntryKind.APP && !e.isGame)) return null
-        val miss = backdropFile(e.id, "miss")
-        // Un tentativo andato a vuoto non si ripete per qualche ora (rete assente, gioco non trovato)
-        if (miss.exists() && System.currentTimeMillis() - miss.lastModified() < 6L * 3600_000L) return null
-        val urls = CoverSearch.backdropCandidates(e.label, e.platform, e.kind == EntryKind.ROM)
-        for (url in urls) {
-            val bmp = CoverSearch.download(url) ?: continue
-            if (bmp.width < bmp.height) continue
-            return try {
-                val small = CoverSearch.downscale(bmp, 1280)
-                FileOutputStream(backdropFile(e.id, "jpg")).use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-                small
-            } catch (ex: Exception) {
-                null
-            }
-        }
-        try { miss.writeText("") } catch (ex: Exception) { /* niente cache: riproverà */ }
-        return null
-    }
-
-    fun clearBackdrops() {
-        backdropDir.listFiles()?.forEach { it.delete() }
     }
 
     fun clearCover(id: String) {
