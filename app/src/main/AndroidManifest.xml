@@ -55,6 +55,7 @@
         <!-- Accetta le scorciatoie create da altre app (es. giochi di Moonlight) -->
         <activity
             android:name=".PinShortcutActivity"
+            android:taskAffinity=""
             android:exported="true"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
