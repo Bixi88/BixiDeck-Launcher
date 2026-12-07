@@ -61,7 +61,7 @@ interface DeckHost {
     fun installApk(path: String)
 }
 
-enum class RowIcon { NONE, PLAY, PLUS, PRESENT, SORT, STAR, HIDE, TRASH, STORE, INFO, PREFS, FOLDER, IMAGE, RESET, EDIT }
+enum class RowIcon { NONE, PLAY, PLUS, PRESENT, SORT, STAR, HIDE, TRASH, STORE, INFO, PREFS, FOLDER, IMAGE, RESET, EDIT, SEARCH }
 
 /** Righe dei pannelli a elenco (Opzioni gioco, Aspetto, LED, Analisi, ...). */
 sealed class PRow {
@@ -918,6 +918,7 @@ class LauncherState(
                 add(PRow.Header("COPERTINA GIOCO"))
                 add(PRow.Cover(e))
                 add(PRow.Action("IMPORTA LOGO DA FILE", RowIcon.IMAGE) { importCover(e) })
+                add(PRow.Action("CERCA COPERTINA ONLINE", RowIcon.SEARCH) { searchCover(e) })
                 add(PRow.Edit("MODIFICA TITOLO", titleDraft) { titleDraft = it })
                 add(PRow.Action("REIMPOSTA PREDEFINITI", RowIcon.RESET) { resetPresentation(e) })
             }
@@ -989,7 +990,56 @@ class LauncherState(
         }
     }
 
+    // Ricerca copertina online: usa il titolo scritto nel campo, premendo ancora passa alla successiva.
+    private var coverCands: List<String> = emptyList()
+    private var coverCandKey = ""
+    private var coverCandIdx = 0
+    private var coverSearching = false
+
+    private fun searchCover(e: AppEntry) {
+        if (coverSearching) return
+        val q = titleDraft.trim()
+        if (q.isEmpty()) {
+            toast = "SCRIVI UN TITOLO"
+            return
+        }
+        val key = e.id + "|" + q.lowercase()
+        val cached = if (key == coverCandKey && coverCands.isNotEmpty()) coverCands else null
+        val lastIdx = coverCandIdx
+        coverSearching = true
+        toast = "RICERCA COPERTINA..."
+        host.runBg {
+            val cands = cached ?: CoverSearch.candidates(q, e.platform, e.kind == EntryKind.ROM)
+            var applied = -1
+            if (cands.isNotEmpty()) {
+                val n = cands.size
+                val start = if (cached != null) (lastIdx + 1) % n else 0
+                for (k in 0 until n) {
+                    val i = (start + k) % n
+                    val bmp = CoverSearch.download(cands[i]) ?: continue
+                    if (repo.setCoverBitmap(e.id, bmp)) {
+                        applied = i
+                        break
+                    }
+                }
+            }
+            host.post {
+                coverSearching = false
+                if (applied >= 0) {
+                    coverCandKey = key
+                    coverCands = cands
+                    coverCandIdx = applied
+                    coverTick++
+                    toast = "COPERTINA IMPOSTATA - RIPREMI PER ALTRE"
+                } else {
+                    toast = if (cands.isEmpty()) "NESSUNA COPERTINA TROVATA" else "DOWNLOAD NON RIUSCITO"
+                }
+            }
+        }
+    }
+
     private fun resetPresentation(e: AppEntry) {
+        coverCandKey = ""
         repo.clearTitle(e.id)
         repo.clearCover(e.id)
         val original = repo.defaultLabel(e)

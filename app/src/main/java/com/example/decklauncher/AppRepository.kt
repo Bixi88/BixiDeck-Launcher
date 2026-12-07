@@ -173,6 +173,16 @@ class AppRepository(private val context: Context) {
 
     fun setCover(id: String, uri: Uri): Boolean {
         val bmp = decodeScaled(uri, 640) ?: return false
+        return setCoverBitmap(id, bmp)
+    }
+
+    /** Salva una copertina già in memoria (usata dalla ricerca online). Riduce a max 640 px. */
+    fun setCoverBitmap(id: String, src: Bitmap, max: Int = 640): Boolean {
+        val biggest = maxOf(src.width, src.height)
+        val bmp = if (biggest > max) {
+            val k = max / biggest.toFloat()
+            Bitmap.createScaledBitmap(src, (src.width * k).toInt().coerceAtLeast(1), (src.height * k).toInt().coerceAtLeast(1), true)
+        } else src
         return try {
             val hash = id.hashCode().toLong() and 0xffffffffL
             val f = File(coverDir, "c_${hash}_${System.currentTimeMillis()}.png")

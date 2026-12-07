@@ -391,6 +391,10 @@ internal fun RowIconGlyph(icon: RowIcon) {
             RowIcon.EDIT -> {
                 drawLine(c, Offset(w * 0.2f, h * 0.8f), Offset(w * 0.75f, h * 0.25f), sw * 1.4f, StrokeCap.Round)
             }
+            RowIcon.SEARCH -> {
+                drawCircle(color = c, radius = w * 0.28f, center = Offset(w * 0.42f, h * 0.42f), style = st)
+                drawLine(c, Offset(w * 0.63f, h * 0.63f), Offset(w * 0.88f, h * 0.88f), sw * 1.2f, StrokeCap.Round)
+            }
             RowIcon.NONE -> Unit
         }
     }
