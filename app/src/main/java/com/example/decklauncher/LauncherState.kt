@@ -929,8 +929,7 @@ class LauncherState(
                 add(PRow.Header("COPERTINA GIOCO"))
                 add(PRow.Cover(e))
                 add(PRow.Action("IMPORTA LOGO DA FILE", RowIcon.IMAGE) { importCover(e) })
-                add(PRow.Action("CERCA COPERTINA ONLINE", RowIcon.SEARCH) { searchCover(e) })
-                add(PRow.Action("SCEGLI COPERTINA ONLINE", RowIcon.SEARCH) { openCoverPicker(e) })
+                add(PRow.Action("CERCA COPERTINA ONLINE", RowIcon.SEARCH) { openCoverPicker(e) })
                 add(PRow.Edit("MODIFICA TITOLO", titleDraft) { titleDraft = it })
                 add(PRow.Action("REIMPOSTA PREDEFINITI", RowIcon.RESET) { resetPresentation(e) })
             }
@@ -997,40 +996,6 @@ class LauncherState(
                 host.post {
                     coverTick++
                     toast = if (ok) "COPERTINA IMPOSTATA" else "IMMAGINE NON VALIDA"
-                }
-            }
-        }
-    }
-
-    // Ricerca automatica: usa il titolo scritto nel campo e applica la migliore copertina trovata.
-    private var coverSearching = false
-
-    private fun searchCover(e: AppEntry) {
-        if (coverSearching) return
-        val q = titleDraft.trim()
-        if (q.isEmpty()) {
-            toast = "SCRIVI UN TITOLO"
-            return
-        }
-        coverSearching = true
-        toast = "RICERCA COPERTINA..."
-        host.runBg {
-            val cands = CoverSearch.candidates(q, e.platform, e.kind == EntryKind.ROM)
-            var ok = false
-            for (url in cands) {
-                val bmp = CoverSearch.download(url) ?: continue
-                if (repo.setCoverBitmap(e.id, bmp)) {
-                    ok = true
-                    break
-                }
-            }
-            host.post {
-                coverSearching = false
-                if (ok) coverTick++
-                toast = when {
-                    ok -> "COPERTINA IMPOSTATA"
-                    cands.isEmpty() -> "NESSUNA COPERTINA TROVATA"
-                    else -> "DOWNLOAD NON RIUSCITO"
                 }
             }
         }
