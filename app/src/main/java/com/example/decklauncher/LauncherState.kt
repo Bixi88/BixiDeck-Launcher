@@ -165,19 +165,31 @@ class LauncherState(
         private set
     var splashActive by mutableStateOf(false)
         private set
-    /** 0 = launcher nascosto sotto l'animazione, 1 = completamente visibile. */
-    var splashReveal by mutableFloatStateOf(1f)
+    /** Secondi trascorsi dall'inizio dell'animazione (pilotato da PowerOnSplash). */
+    var splashClock by mutableFloatStateOf(0f)
         internal set
+    /** Posizione (in coordinate root) della firma BIXIDECK in basso: lì atterra il logo. */
+    var signaturePos by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+
+    /** Opacità di barra di stato, tab, titolo e comandi: compaiono dopo l'arrivo del logo. */
+    val splashChrome: Float
+        get() = if (!splashActive) 1f else io(ph(splashClock, 3.3f, 4.3f))
+
+    /** 1 = carta fuori schermo a destra, 0 = al suo posto (entrano una dopo l'altra). */
+    fun cardEnter(index: Int): Float {
+        if (!splashActive) return 0f
+        val d = 3.0f + index.coerceAtMost(9) * .06f
+        return 1f - outc(ph(splashClock, d, d + .75f))
+    }
 
     fun startSplash() {
         if (!splashEnabled || splashActive) return
-        splashReveal = 0f
+        splashClock = 0f
         splashActive = true
     }
 
     fun endSplash() {
         splashActive = false
-        splashReveal = 1f
     }
 
     fun skipSplash() = endSplash()

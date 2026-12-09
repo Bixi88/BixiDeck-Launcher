@@ -93,6 +93,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -275,14 +276,7 @@ fun LauncherScreen(state: LauncherState) {
             // Corpo: dissolvenza tra una scheda e l'altra (come nell'app di riferimento)
             AnimatedContent(
                 targetState = state.tab,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        // durante l'accensione le schede entrano da destra e sfumano
-                        val p = state.splashReveal
-                        alpha = p
-                        translationX = (1f - p) * wPx * .09f
-                    },
+                modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     val dir = if (targetState > initialState) 1 else -1
                     (fadeIn(tween(260, delayMillis = 120, easing = FastOutSlowInEasing)) +
@@ -296,9 +290,14 @@ fun LauncherScreen(state: LauncherState) {
                 else CollectionBody(state, u, screenW, tab)
             }
 
-            if (state.statusBarMode == 2) StatusBar(u, state.clock24, state.batteryPct)
-            TabPill(state, u, Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f))
-            BaseFooter(state, u, Modifier.align(Alignment.BottomCenter))
+            if (state.statusBarMode == 2) {
+                Box(Modifier.graphicsLayer { alpha = state.splashChrome }) { StatusBar(u, state.clock24, state.batteryPct) }
+            }
+            TabPill(
+                state, u,
+                Modifier.align(Alignment.TopCenter).padding(top = u * 0.056f).graphicsLayer { alpha = state.splashChrome },
+            )
+            BaseFooter(state, u, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = state.splashChrome })
             PanelHost(state, u, screenW)
 
             AnimatedVisibility(
@@ -308,7 +307,7 @@ fun LauncherScreen(state: LauncherState) {
                 exit = fadeOut(tween(200)),
             ) { ToastBox(lastToast, u) }
 
-            if (state.splashActive) PowerOnSplash(state, screenW, u)
+            if (state.splashActive) PowerOnSplash(state, screenW, u, theme.glowA)
         }
     }
 }
@@ -644,6 +643,7 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
     val sel = (if (active) state.selected else held).coerceIn(0, (items.size - 1).coerceAtLeast(0))
 
     val density = LocalDensity.current
+    val wScreenPx = with(density) { screenW.toPx() }
     val cs = when (state.cardSize) {
         0 -> 0.88f
         2 -> 1.12f
@@ -714,7 +714,9 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
             }
     ) {
         if (state.showTitle && items.isNotEmpty()) {
-            CollectionTitle(sel, items.getOrNull(sel)?.label.orEmpty(), u, screenW)
+            Box(Modifier.graphicsLayer { alpha = state.splashChrome }) {
+                CollectionTitle(sel, items.getOrNull(sel)?.label.orEmpty(), u, screenW)
+            }
         }
         if (tab == 1 && state.foldersEnabled && state.folders.size > 1) {
             FolderChips(state, u, Modifier.align(Alignment.TopEnd))
@@ -734,6 +736,7 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
                     favorite = tab != 0 && e.id in state.favorites,
                     reflections = state.reflections,
                     u = u,
+                    enterOffset = { state.cardEnter(i) * wScreenPx },
                 )
             }
         }
@@ -817,6 +820,7 @@ internal fun AppCard(
     favorite: Boolean,
     reflections: Boolean,
     u: Dp,
+    enterOffset: () -> Float = { 0f },
 ) {
     val density = LocalDensity.current
     val icon by produceState<AppIcon?>(null, entry.id, coverTick) {
@@ -842,7 +846,7 @@ internal fun AppCard(
                 val ps = pos.value
                 val s = geo.scale(index, ps)
                 transformOrigin = TransformOrigin(0f, 0f)
-                translationX = geo.x(index, ps)
+                translationX = geo.x(index, ps) + enterOffset()
                 translationY = geo.top(index, ps)
                 scaleX = s
                 scaleY = s
@@ -1042,7 +1046,11 @@ internal fun BaseFooter(state: LauncherState, u: Dp, modifier: Modifier = Modifi
                 .padding(horizontal = side),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Signature(u)
+            Box(
+                Modifier
+                    .graphicsLayer { alpha = if (state.splashActive) 0f else 1f }
+                    .onGloballyPositioned { state.signaturePos = it.positionInRoot() }
+            ) { Signature(u) }
             Spacer(Modifier.weight(1f))
             AnimatedContent(
                 targetState = settings,
