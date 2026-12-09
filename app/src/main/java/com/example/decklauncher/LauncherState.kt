@@ -159,6 +159,35 @@ class LauncherState(
 
     fun showToast(text: String) { toast = text }
 
+    // ---------------------------------------------------------------- animazione di accensione
+
+    var splashEnabled by mutableStateOf(repo.getBool(KEY_SPLASH, true))
+        private set
+    var splashActive by mutableStateOf(false)
+        private set
+    /** 0 = launcher nascosto sotto l'animazione, 1 = completamente visibile. */
+    var splashReveal by mutableFloatStateOf(1f)
+        internal set
+
+    fun startSplash() {
+        if (!splashEnabled || splashActive) return
+        splashReveal = 0f
+        splashActive = true
+    }
+
+    fun endSplash() {
+        splashActive = false
+        splashReveal = 1f
+    }
+
+    fun skipSplash() = endSplash()
+
+    fun applySplash(v: Boolean) {
+        splashEnabled = v
+        repo.setBool(KEY_SPLASH, v)
+        if (!v) endSplash()
+    }
+
     // ---------------------------------------------------------------- preferenze
 
     var fullscreen by mutableStateOf(repo.getBool(KEY_FULLSCREEN, true))
@@ -1519,6 +1548,7 @@ class LauncherState(
         const val KEY_FULLSCREEN = "p_fullscreen"
         const val KEY_VIBRATION = "p_vibration"
         const val KEY_DEX = "p_dex"
+        const val KEY_SPLASH = "p_splash"
         const val KEY_STATUSBAR = "p_statusbar"
         const val KEY_NAVBUTTONS = "p_navbuttons"
         const val KEY_FOLDERS = "p_folders"

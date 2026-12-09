@@ -275,7 +275,14 @@ fun LauncherScreen(state: LauncherState) {
             // Corpo: dissolvenza tra una scheda e l'altra (come nell'app di riferimento)
             AnimatedContent(
                 targetState = state.tab,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // durante l'accensione le schede entrano da destra e sfumano
+                        val p = state.splashReveal
+                        alpha = p
+                        translationX = (1f - p) * wPx * .09f
+                    },
                 transitionSpec = {
                     val dir = if (targetState > initialState) 1 else -1
                     (fadeIn(tween(260, delayMillis = 120, easing = FastOutSlowInEasing)) +
@@ -300,6 +307,8 @@ fun LauncherScreen(state: LauncherState) {
                 enter = fadeIn(tween(160)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
                 exit = fadeOut(tween(200)),
             ) { ToastBox(lastToast, u) }
+
+            if (state.splashActive) PowerOnSplash(state, screenW, u)
         }
     }
 }

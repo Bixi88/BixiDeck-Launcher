@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.os.VibrationEffect
@@ -83,7 +84,19 @@ class MainActivity : ComponentActivity(), DeckHost {
                 state.handleBack()
             }
         })
+        // Avvio (anche riaprendo il launcher dopo averlo chiuso): parte l'animazione di accensione
+        state.startSplash()
         setContent { LauncherScreen(state) }
+    }
+
+    /**
+     * Schermo spento mentre il launcher era in primo piano: prepara l'animazione, che parte
+     * alla riaccensione. Se invece in primo piano c'era un'altra app (es. un gioco), il launcher
+     * era già in pausa con lo schermo acceso e qui non scatta nulla.
+     */
+    private fun armSplashIfScreenOff() {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        if (!pm.isInteractive) state.startSplash()
     }
 
     override fun onResume() {
@@ -97,9 +110,15 @@ class MainActivity : ComponentActivity(), DeckHost {
 
     override fun onPause() {
         super.onPause()
+        armSplashIfScreenOff()
         sound.pauseMusic()
         sound.stopPreview()
         getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(inputListener)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        armSplashIfScreenOff()
     }
 
     override fun onDestroy() {
@@ -328,6 +347,15 @@ class MainActivity : ComponentActivity(), DeckHost {
 
     // Intercettiamo i tasti prima della gerarchia di view, così il focus di Compose non li "ruba".
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Durante l'animazione di accensione qualsiasi tasto la salta (volume/power restano al sistema)
+        if (state.splashActive) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_HOME -> return super.dispatchKeyEvent(event)
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) state.skipSplash()
+            return true
+        }
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 val handled = state.onKeyDown(event.keyCode, event.repeatCount == 0)
@@ -344,6 +372,7 @@ class MainActivity : ComponentActivity(), DeckHost {
 
     // Levetta sinistra: alternativa alla croce direzionale, levette e grilletti per il tester
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (state.splashActive) return true
         val isStick = event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         if (isStick && event.action == MotionEvent.ACTION_MOVE) {
             val lx = event.getAxisValue(MotionEvent.AXIS_X)
