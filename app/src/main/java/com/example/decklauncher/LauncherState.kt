@@ -19,7 +19,7 @@ import kotlin.math.abs
 /** Pannello laterale aperto sopra la schermata corrente. */
 enum class DeckPanel {
     NONE, PREFERENCES, SOUNDS, FOLDERS, GAMEPAD, INFO,
-    OPTIONS, APPEARANCE, TOUCH, ANALYZE, PLAYPC, RETRO, ARTWORK, COVERPICK,
+    OPTIONS, APPEARANCE, TOUCH, ANALYZE, PLAYPC, RETRO, ARTWORK, COVERPICK, HIDDEN,
 }
 
 /** Una copertina trovata online, già scaricata, nel selettore manuale. */
@@ -30,7 +30,7 @@ enum class TileKind {
     PREFERENCES, APPEARANCE,
     THEME_HORIZON, THEME_SPADES, THEME_REVERIE, THEME_WHITE,
     THEME_ORION, THEME_TARGET, THEME_AURORA, THEME_MALEVOLOUS, THEME_PORTAL,
-    SOUNDS, RETRO_LOADER, FOLDERS, ARTWORK, PLAY_PC, ANALYZE_STORE, TOUCH_TESTER, GAMEPAD_TESTER,
+    SOUNDS, RETRO_LOADER, FOLDERS, HIDDEN_GAMES, ARTWORK, PLAY_PC, ANALYZE_STORE, TOUCH_TESTER, GAMEPAD_TESTER,
     BLUETOOTH, SCREEN, SYSTEM_SETTINGS, INFO,
 }
 
@@ -590,6 +590,7 @@ class LauncherState(
             TileKind.APPEARANCE -> openPanel(DeckPanel.APPEARANCE)
             TileKind.SOUNDS -> openPanel(DeckPanel.SOUNDS)
             TileKind.FOLDERS -> openPanel(DeckPanel.FOLDERS)
+            TileKind.HIDDEN_GAMES -> openPanel(DeckPanel.HIDDEN)
             TileKind.RETRO_LOADER -> openPanel(DeckPanel.RETRO)
             TileKind.ARTWORK -> openPanel(DeckPanel.ARTWORK)
             TileKind.PLAY_PC -> openPanel(DeckPanel.PLAYPC)
@@ -1007,6 +1008,10 @@ class LauncherState(
                     add(PRow.Action("INFORMAZIONI", RowIcon.INFO) { closePanel(); host.openAppDetails(e.packageName) })
                 }
             }
+            val hiddenCount = allEntries.count { it.id in hidden }
+            add(PRow.Action("GIOCHI NASCOSTI", RowIcon.HIDE, trailing = if (hiddenCount > 0) hiddenCount.toString() else "") {
+                openPanel(DeckPanel.HIDDEN)
+            })
             add(PRow.Action("MOSTRA GIOCHI NASCOSTI", RowIcon.HIDE, trailing = if (showHidden) "SÌ" else "NO") {
                 showHidden = !showHidden
                 clamp()
@@ -1019,6 +1024,36 @@ class LauncherState(
         sortMode = m
         repo.setInt(KEY_SORT, m)
         selected = 0
+    }
+
+    /** Elenco dei giochi nascosti: da qui si può far tornare visibile quello che si è nascosto per sbaglio. */
+    private fun hiddenRows(): List<PRow> = buildList {
+        add(PRow.Header("GIOCHI NASCOSTI"))
+        val items = allEntries.filter { it.id in hidden }.sortedBy { it.label.lowercase() }
+        if (items.isEmpty()) {
+            add(PRow.Note("NESSUN GIOCO NASCOSTO."))
+        } else {
+            add(PRow.Note("SCEGLI I GIOCHI DA FAR TORNARE VISIBILI."))
+            items.forEach { e -> add(PRow.Action(e.label.uppercase(), RowIcon.HIDE, trailing = "MOSTRA") { unhide(e) }) }
+            add(PRow.Header("TUTTI"))
+            add(PRow.Action("MOSTRA TUTTI", RowIcon.RESET) { unhideAll() })
+        }
+    }
+
+    private fun unhide(e: AppEntry) {
+        hidden = hidden - e.id
+        repo.saveHidden(hidden)
+        clamp()
+        listFocus = listFocus.coerceAtMost((focusables(DeckPanel.HIDDEN).size - 1).coerceAtLeast(0))
+        toast = "GIOCO VISIBILE"
+    }
+
+    private fun unhideAll() {
+        hidden = emptySet()
+        repo.saveHidden(hidden)
+        clamp()
+        listFocus = 0
+        toast = "GIOCHI VISIBILI"
     }
 
     private fun toggleHidden(e: AppEntry) {
@@ -1169,6 +1204,7 @@ class LauncherState(
         DeckPanel.PLAYPC -> playPcRows()
         DeckPanel.RETRO -> retroRows()
         DeckPanel.ARTWORK -> artworkRows()
+        DeckPanel.HIDDEN -> hiddenRows()
         else -> emptyList()
     }
 
@@ -1407,7 +1443,7 @@ class LauncherState(
                 return true
             }
             DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.ANALYZE,
-            DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK -> {
+            DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK, DeckPanel.HIDDEN -> {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> moveList(-1)
                     KeyEvent.KEYCODE_DPAD_DOWN -> moveList(1)
@@ -1530,6 +1566,7 @@ class LauncherState(
                 SettingsTile("Effetti Sonori", TileKind.SOUNDS, 0xFF2AC7F0),
                 SettingsTile("Caricatore giochi retrò", TileKind.RETRO_LOADER, 0xFFFF4A2E),
                 SettingsTile("Cartelle", TileKind.FOLDERS, 0xFF54B562),
+                SettingsTile("Giochi nascosti", TileKind.HIDDEN_GAMES, 0xFF6B4EFF),
                 SettingsTile("Scaricatore artwork giochi", TileKind.ARTWORK, 0xFFE2E533),
                 SettingsTile("Gioca su PC", TileKind.PLAY_PC, 0xFF0A0B12),
                 SettingsTile("Analizza store di sistema", TileKind.ANALYZE_STORE, 0xFF86E02A),

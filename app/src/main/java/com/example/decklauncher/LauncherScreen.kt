@@ -1464,6 +1464,11 @@ internal fun TileGlyph(kind: TileKind, modifier: Modifier) {
                 drawLine(tint, Offset(w * 0.3f, h * 0.92f), Offset(w * 0.7f, h * 0.92f), stroke, StrokeCap.Round)
                 drawLine(Color(0xFF2C4BFF), Offset(w * 0.42f, h * 0.24f), Offset(w * 0.42f, h * 0.62f), stroke, StrokeCap.Round)
             }
+            TileKind.HIDDEN_GAMES -> {
+                drawOval(tint, Offset(w * 0.06f, h * 0.26f), Size(w * 0.88f, h * 0.48f), style = Stroke(w * 0.085f))
+                drawCircle(tint, w * 0.12f, Offset(w * 0.5f, h * 0.5f))
+                drawLine(tint, Offset(w * 0.15f, h * 0.85f), Offset(w * 0.85f, h * 0.15f), stroke, StrokeCap.Round)
+            }
             TileKind.ANALYZE_STORE -> {
                 val p = Path().apply {
                     moveTo(w * 0.05f, h * 0.58f)
@@ -1575,7 +1580,7 @@ internal fun PanelHost(state: LauncherState, u: Dp, screenW: Dp) {
                 DeckPanel.COVERPICK -> CoverPickerPanel(state, u, pw)
                 DeckPanel.TOUCH -> TouchPanel(state, u, pw)
                 DeckPanel.OPTIONS, DeckPanel.APPEARANCE, DeckPanel.ANALYZE,
-                DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK -> ListPanel(state, shown, u, pw)
+                DeckPanel.PLAYPC, DeckPanel.RETRO, DeckPanel.ARTWORK, DeckPanel.HIDDEN -> ListPanel(state, shown, u, pw)
                 DeckPanel.NONE -> Unit
             }
         }
