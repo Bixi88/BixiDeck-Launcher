@@ -46,7 +46,7 @@ import kotlin.math.sin
  * guidati da state.splashClock (vedi LauncherState.cardEnter e splashChrome).
  */
 
-internal const val SPLASH_END = 6.3f
+internal const val SPLASH_END = 5.8f
 
 internal fun cl(v: Float) = v.coerceIn(0f, 1f)
 internal fun ph(t: Float, a: Float, b: Float) = cl((t - a) / (b - a))
@@ -113,7 +113,7 @@ internal fun PowerOnSplash(state: LauncherState, screenW: Dp, u: Dp, tint: Color
                     // Logo: appare al centro in bianco, poi scende sulla firma e diventa quella
                     val sig = state.signaturePos - rootPos
                     val a = outc(ph(t, .5f, 1.7f))
-                    val m = io(ph(t, 3.7f, 4.6f))
+                    val m = io(ph(t, 3.2f, 4.1f))
                     val sBig = (wPx * .5f / lw) * mix(1.06f, 1f, a)
                     val bigTL = Offset(wPx / 2f - lw * sBig / 2f, hPx * .44f - lh * sBig / 2f)
                     val tl = Offset(mix(bigTL.x, sig.x, m), mix(bigTL.y, sig.y, m))
