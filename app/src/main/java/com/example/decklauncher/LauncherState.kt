@@ -173,12 +173,12 @@ class LauncherState(
 
     /** Opacità di barra di stato, tab, titolo e comandi: compaiono dopo l'arrivo del logo. */
     val splashChrome: Float
-        get() = if (!splashActive) 1f else io(ph(splashClock, 4.15f, 5.15f))
+        get() = if (!splashActive) 1f else io(ph(splashClock, 3.65f, 4.65f))
 
     /** 1 = carta fuori schermo a destra, 0 = al suo posto (entrano una dopo l'altra). */
     fun cardEnter(index: Int): Float {
         if (!splashActive) return 0f
-        val d = 4.1f + index.coerceAtMost(9) * .06f
+        val d = 3.6f + index.coerceAtMost(9) * .06f
         return 1f - outc(ph(splashClock, d, d + .75f))
     }
 
