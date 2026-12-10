@@ -46,7 +46,7 @@ import kotlin.math.sin
  * guidati da state.splashClock (vedi LauncherState.cardEnter e splashChrome).
  */
 
-internal const val SPLASH_END = 4.7f
+internal const val SPLASH_END = 5.7f
 
 internal fun cl(v: Float) = v.coerceIn(0f, 1f)
 internal fun ph(t: Float, a: Float, b: Float) = cl((t - a) / (b - a))
@@ -54,7 +54,7 @@ internal fun io(k: Float): Float = if (k < .5f) 4f * k * k * k else { val q = -2
 internal fun outc(k: Float): Float { val q = 1f - k; return 1f - q * q * q }
 internal fun mix(a: Float, b: Float, k: Float) = a + (b - a) * k
 
-private const val LAYERS = 6
+private const val LAYERS = 18
 private val BEAMS = listOf(
     // x alto sx, x alto dx, x basso sx, x basso dx, intensità
     floatArrayOf(-.02f, .07f, .01f, .14f, .5f),
@@ -74,7 +74,7 @@ private fun mkBeam(w: Float, h: Float, tint: Color): BeamCache {
     )
     BEAMS.forEach { b ->
         for (j in 0 until LAYERS) {
-            val e = (LAYERS - 1 - j) * .005f * w
+            val e = (LAYERS - 1 - j) * .007f * w
             paths.add(Path().apply {
                 moveTo(b[0] * w - e, 0f); lineTo(b[1] * w + e, 0f)
                 lineTo(b[3] * w + e, yb); lineTo(b[2] * w - e, yb); close()
@@ -170,7 +170,7 @@ internal fun PowerOnSplash(state: LauncherState, screenW: Dp, u: Dp, tint: Color
                     // Logo: appare al centro in bianco, poi scende sulla firma e diventa quella
                     val sig = state.signaturePos - rootPos
                     val a = outc(ph(t, 1.3f, 2.4f))
-                    val m = io(ph(t, 3.0f, 4.0f))
+                    val m = io(ph(t, 3.0f, 3.9f))
                     val sBig = (wPx * .5f / lw) * mix(1.06f, 1f, a)
                     val bigTL = Offset(wPx / 2f - lw * sBig / 2f, hPx * .44f - lh * sBig / 2f)
                     val tl = Offset(mix(bigTL.x, sig.x, m), mix(bigTL.y, sig.y, m))
