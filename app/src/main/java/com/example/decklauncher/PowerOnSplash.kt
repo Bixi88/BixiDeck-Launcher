@@ -47,6 +47,9 @@ import kotlin.math.sin
  */
 
 internal const val SPLASH_END = 4.8f
+/** Istante in cui l'animazione aspetta che il launcher sia pronto (logo centrato, prima della dissolvenza). */
+internal const val SPLASH_HOLD = 2.0f
+internal const val SPLASH_MAX_WAIT = 6f
 
 internal fun cl(v: Float) = v.coerceIn(0f, 1f)
 internal fun ph(t: Float, a: Float, b: Float) = cl((t - a) / (b - a))
@@ -84,13 +87,23 @@ internal fun PowerOnSplash(state: LauncherState, screenW: Dp, u: Dp, tint: Color
     LaunchedEffect(Unit) {
         var t0 = -1L
         var last = -1L
+        var holdStart = -1L
         while (true) {
             val n = withFrameNanos { it }
             if (t0 < 0) t0 = n
             // schermo spento a metà (nessun frame): il tempo dell'animazione resta fermo
             if (last >= 0 && n - last > 200_000_000L) t0 += (n - last) - 16_000_000L
             last = n
-            val now = (n - t0) / 1_000_000_000f
+            var now = (n - t0) / 1_000_000_000f
+            // Il logo resta al centro finché lista e copertine non sono pronte (massimo 6 s di attesa),
+            // così tutte le carte entrano insieme e nessuna compare dopo l'animazione.
+            if (now >= SPLASH_HOLD && !state.splashReady) {
+                if (holdStart < 0) holdStart = n
+                if ((n - holdStart) / 1_000_000_000f < SPLASH_MAX_WAIT) {
+                    t0 = n - (SPLASH_HOLD * 1_000_000_000f).toLong()
+                    now = SPLASH_HOLD
+                }
+            }
             t = now
             state.splashClock = now
             if (now >= SPLASH_END) break

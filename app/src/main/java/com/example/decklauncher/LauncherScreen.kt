@@ -141,6 +141,11 @@ import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -226,6 +231,18 @@ fun LauncherScreen(state: LauncherState) {
     LaunchedEffect(Unit) {
         delay(500)
         state.sound.play(0)
+    }
+    // Animazione di accensione: prima si caricano lista e copertine delle prime carte, poi entrano
+    LaunchedEffect(state.splashActive) {
+        if (!state.splashActive) return@LaunchedEffect
+        withTimeoutOrNull(5000) {
+            snapshotFlow { state.loadedOnce }.first { it }
+            val firstCards = listOf(0, 1).flatMap { state.visibleFor(it).take(14) }
+            withContext(Dispatchers.Default) {
+                firstCards.map { e -> async { repo.loadIcon(e) } }.awaitAll()
+            }
+        }
+        state.splashReady = true
     }
 
     // Controllo automatico degli aggiornamenti all'avvio (silenzioso se non c'è nulla di nuovo)

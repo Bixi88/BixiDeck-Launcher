@@ -168,6 +168,12 @@ class LauncherState(
     /** Secondi trascorsi dall'inizio dell'animazione (pilotato da PowerOnSplash). */
     var splashClock by mutableFloatStateOf(0f)
         internal set
+    /** true quando lista e copertine delle prime carte sono pronte: solo allora le carte possono entrare. */
+    var splashReady by mutableStateOf(false)
+        internal set
+    /** true dopo il primo caricamento completo di app e ROM. */
+    var loadedOnce by mutableStateOf(false)
+        internal set
     /** Posizione (in coordinate root) della firma BIXIDECK in basso: lì atterra il logo. */
     var signaturePos by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
 
@@ -185,6 +191,7 @@ class LauncherState(
     fun startSplash() {
         if (!splashEnabled || splashActive) return
         splashClock = 0f
+        splashReady = false
         splashActive = true
     }
 
@@ -398,6 +405,7 @@ class LauncherState(
         roms = r
         shortcuts = s
         clamp()
+        loadedOnce = true
     }
 
     fun detectGamepad(context: Context) {
