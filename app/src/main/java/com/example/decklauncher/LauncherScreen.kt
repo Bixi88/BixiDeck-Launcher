@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -618,8 +619,8 @@ internal fun ShoulderChip(label: String, u: Dp) {
  * muovono solo con graphicsLayer (traslazione + scala), quindi scorrimento e allargamento della
  * carta selezionata non si contrastano più (era questa la causa della vibrazione).
  */
-/** Secondo dell'animazione in cui, a carte entrate, il carosello scorre verso l'ultima selezione. */
-internal const val INTRO_SCROLL_AT = 3.95f
+/** Secondo dell'animazione in cui il carosello inizia a scorrere verso l'ultima selezione (insieme all'entrata delle carte). */
+internal const val INTRO_SCROLL_AT = 3.1f
 
 internal class CardGeo(val u: Float, val cs: Float) {
     val wn = u * 0.246f * cs
@@ -685,8 +686,9 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
             if (!state.splashActive || target <= 0f) {
                 pos.snapTo(target)
             } else {
-                val ms = (500 + 110 * target.toInt()).coerceAtMost(1700)
-                pos.animateTo(target, tween(ms, easing = FastOutSlowInEasing))
+                // un unico movimento continuo: parte subito e rallenta fino a fermarsi sulla carta ricordata
+                val ms = (800 + 130 * target.toInt()).coerceAtMost(2200)
+                pos.animateTo(target, tween(ms, easing = LinearOutSlowInEasing))
             }
         } finally {
             intro = false
