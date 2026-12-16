@@ -680,15 +680,19 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
         if (!state.splashActive) return@LaunchedEffect
         intro = true
         try {
-            pos.snapTo(0f)
-            snapshotFlow { !state.splashActive || (state.splashReady && state.splashClock >= INTRO_SCROLL_AT) }.first { it }
-            val target = selNow.toFloat()
-            if (!state.splashActive || target <= 0f) {
-                pos.snapTo(target)
+            // Aspetta che la lista sia pronta, poi parte da 2 carte prima di quella ricordata:
+            // il carosello fa passare al massimo 3 carte (l'ultima è quella selezionata)
+            snapshotFlow { !state.splashActive || state.splashReady }.first { it }
+            val target = selNow.coerceAtLeast(0)
+            val start = (target - 2).coerceAtLeast(0)
+            pos.snapTo(start.toFloat())
+            snapshotFlow { !state.splashActive || state.splashClock >= INTRO_SCROLL_AT }.first { it }
+            if (!state.splashActive || target == start) {
+                pos.snapTo(target.toFloat())
             } else {
                 // un unico movimento continuo: parte subito e rallenta fino a fermarsi sulla carta ricordata
-                val ms = (800 + 130 * target.toInt()).coerceAtMost(2200)
-                pos.animateTo(target, tween(ms, easing = LinearOutSlowInEasing))
+                val ms = 800 + 130 * (target - start)
+                pos.animateTo(target.toFloat(), tween(ms, easing = LinearOutSlowInEasing))
             }
         } finally {
             intro = false

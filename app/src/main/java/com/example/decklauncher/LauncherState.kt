@@ -187,8 +187,9 @@ class LauncherState(
     /** 1 = carta fuori schermo a destra, 0 = al suo posto (entrano una dopo l'altra). */
     fun cardEnter(index: Int): Float {
         if (!splashActive) return 0f
-        // entrano dalla prima in poi, una dopo l'altra (il carosello parte da 0, poi scorre fino all'ultima selezione)
-        val d = 3.1f + index.coerceAtMost(9) * .07f
+        // entrano una dopo l'altra a partire da 2 carte prima di quella selezionata (da lì il carosello scorre fino ad essa)
+        val first = (selected - 2).coerceAtLeast(0)
+        val d = 3.1f + (index - first).coerceIn(0, 9) * .07f
         return 1f - outc(ph(splashClock, d, d + .75f))
     }
 
