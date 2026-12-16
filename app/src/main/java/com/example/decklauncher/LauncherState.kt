@@ -169,6 +169,9 @@ class LauncherState(
     var splashClock by mutableFloatStateOf(0f)
         internal set
     /** true quando lista e copertine delle prime carte sono pronte: solo allora le carte possono entrare. */
+    /** Incrementato a ogni avvio dell'animazione: fa ripartire lo scorrimento finale del carosello. */
+    var splashRun by mutableIntStateOf(0)
+        private set
     var splashReady by mutableStateOf(false)
         internal set
     /** true dopo il primo caricamento completo di app e ROM. */
@@ -184,12 +187,14 @@ class LauncherState(
     /** 1 = carta fuori schermo a destra, 0 = al suo posto (entrano una dopo l'altra). */
     fun cardEnter(index: Int): Float {
         if (!splashActive) return 0f
-        val d = 3.1f + index.coerceAtMost(9) * .06f
+        // entrano dalla prima in poi, una dopo l'altra (il carosello parte da 0, poi scorre fino all'ultima selezione)
+        val d = 3.1f + index.coerceAtMost(9) * .07f
         return 1f - outc(ph(splashClock, d, d + .75f))
     }
 
     fun startSplash() {
         if (!splashEnabled || splashActive) return
+        splashRun++
         splashClock = 0f
         splashReady = false
         splashActive = true

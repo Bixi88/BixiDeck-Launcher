@@ -618,6 +618,9 @@ internal fun ShoulderChip(label: String, u: Dp) {
  * muovono solo con graphicsLayer (traslazione + scala), quindi scorrimento e allargamento della
  * carta selezionata non si contrastano più (era questa la causa della vibrazione).
  */
+/** Secondo dell'animazione in cui, a carte entrate, il carosello scorre verso l'ultima selezione. */
+internal const val INTRO_SCROLL_AT = 3.95f
+
 internal class CardGeo(val u: Float, val cs: Float) {
     val wn = u * 0.246f * cs
     val ws = u * 0.352f * cs
@@ -667,8 +670,30 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
         else -> 1f
     }
     val geo = remember(u, cs) { CardGeo(with(density) { u.toPx() }, cs) }
-    val pos = remember { Animatable(sel.toFloat()) }
-    LaunchedEffect(sel, items.size) {
+    // Con l'animazione di accensione il carosello parte dalla prima carta (entrano tutte),
+    // poi scorre fino all'ultima selezione ricordata.
+    val pos = remember { Animatable(if (state.splashActive) 0f else sel.toFloat()) }
+    var intro by remember { mutableStateOf(false) }
+    val selNow by rememberUpdatedState(sel)
+    LaunchedEffect(state.splashRun) {
+        if (!state.splashActive) return@LaunchedEffect
+        intro = true
+        try {
+            pos.snapTo(0f)
+            snapshotFlow { !state.splashActive || (state.splashReady && state.splashClock >= INTRO_SCROLL_AT) }.first { it }
+            val target = selNow.toFloat()
+            if (!state.splashActive || target <= 0f) {
+                pos.snapTo(target)
+            } else {
+                val ms = (500 + 110 * target.toInt()).coerceAtMost(1700)
+                pos.animateTo(target, tween(ms, easing = FastOutSlowInEasing))
+            }
+        } finally {
+            intro = false
+        }
+    }
+    LaunchedEffect(sel, items.size, intro) {
+        if (state.splashActive || intro) return@LaunchedEffect
         val target = sel.toFloat()
         if (pos.value > (items.size - 1).coerceAtLeast(0)) pos.snapTo(target)
         pos.animateTo(target, spring(dampingRatio = 1f, stiffness = 520f))
@@ -732,7 +757,8 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
     ) {
         if (state.showTitle && items.isNotEmpty()) {
             Box(Modifier.graphicsLayer { alpha = state.splashChrome }) {
-                CollectionTitle(sel, items.getOrNull(sel)?.label.orEmpty(), u, screenW)
+                val shown = if (intro) pos.value.roundToInt().coerceIn(0, (items.size - 1).coerceAtLeast(0)) else sel
+                CollectionTitle(shown, items.getOrNull(shown)?.label.orEmpty(), u, screenW)
             }
         }
         if (tab == 1 && state.foldersEnabled && state.folders.size > 1) {
@@ -753,7 +779,8 @@ internal fun CollectionBody(state: LauncherState, u: Dp, screenW: Dp, tab: Int) 
                     favorite = tab != 0 && e.id in state.favorites,
                     reflections = state.reflections,
                     u = u,
-                    enterOffset = { state.cardEnter(i) * wScreenPx },
+                    // scostamento extra: le carte che sporgono a sinistra non devono restare visibili sul bordo destro
+                    enterOffset = { state.cardEnter(i) * (wScreenPx + geo.ws * 2f) },
                 )
             }
         }
